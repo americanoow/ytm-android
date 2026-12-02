@@ -135,7 +135,9 @@ pub fn own_row() -> bool {
 }
 
 fn decide(data_dir: &std::path::Path) -> bool {
-    if std::env::var_os("YTM_NATIVE_TITLEBAR").is_some() {
+    // A phone or tablet layout being tried (`YTM_FORM`) has no title bar of the app's:
+    // its buttons would sit over the top bar's.
+    if std::env::var_os("YTM_NATIVE_TITLEBAR").is_some() || std::env::var_os("YTM_FORM").is_some() {
         return false;
     }
     if cfg!(target_os = "linux") {

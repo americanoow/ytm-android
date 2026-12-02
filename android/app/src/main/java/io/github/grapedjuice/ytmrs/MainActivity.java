@@ -8,7 +8,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.SystemClock;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
@@ -27,11 +26,7 @@ public class MainActivity extends NativeActivity {
         System.loadLibrary("ytm_rs_android");
     }
 
-    /** Two backs closer than this leave the app. */
-    private static final long LEAVE_MS = 600;
-
     private KeyboardView keyboard;
-    private long lastBack;
 
     static native void nativeText(String text);
 
@@ -59,15 +54,14 @@ public class MainActivity extends NativeActivity {
         }
     }
 
-    /** Closes what's open in the app; twice in a row, leaves it playing in the background. */
+    /** The app decides what back closes, and calls {@link #leave} when nothing's left. */
     private void back() {
-        long now = SystemClock.uptimeMillis();
-        if (now - lastBack < LEAVE_MS) {
-            moveTaskToBack(true);
-        } else {
-            nativeBack();
-        }
-        lastBack = now;
+        nativeBack();
+    }
+
+    /** Called by the app: out of it, with the music going on. */
+    public void leave() {
+        runOnUiThread(() -> moveTaskToBack(true));
     }
 
     @Override

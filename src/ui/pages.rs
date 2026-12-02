@@ -46,7 +46,10 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         area = area.vertical_scroll_offset(y);
     }
     let out = area.show(ui, |ui| {
-        ui.set_max_width((ui.available_width() - 20.0).max(0.0));
+        // On a phone as much room on the right as the panel leaves on the left.
+        let phone = super::form::current(ui.ctx()) == super::form::FormFactor::Phone;
+        let right = super::form::metrics(ui.ctx()).filter(|_| phone).map_or(20.0, |m| m.margin);
+        ui.set_max_width((ui.available_width() - right).max(0.0));
         ui.add_space(18.0 * (1.0 - t) + insets[0]);
         match &page {
             Page::Home => home(app, ui, now),

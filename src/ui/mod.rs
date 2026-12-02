@@ -24,6 +24,7 @@ mod karaoke;
 mod lists;
 mod lyric_prefs;
 mod mini;
+mod mobile;
 mod notes;
 mod presence;
 mod nowplaying;
@@ -821,6 +822,7 @@ pub struct App {
     last_frame: f64,
     search_rect: Option<egui::Rect>,
     search_focused: bool,
+    mobile: mobile::Mobile,
     /// Give the search box its focus back (removing a past search takes it away).
     search_refocus: bool,
     /// A past search was removed during the current press: the rows below slide up
@@ -1334,6 +1336,7 @@ impl App {
             last_frame: 0.0,
             search_rect: None,
             search_focused: false,
+            mobile: Default::default(),
             search_refocus: false,
             forget_held: false,
             search_menu: false,
@@ -1831,6 +1834,9 @@ impl App {
     }
 
     fn bar_height(&self) -> f32 {
+        if self.mobile.phone() {
+            return mobile::bars_height(self);
+        }
         let c = &self.look().chrome;
         if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_height + c.bar_margin[1] } else { c.bar_height }
     }
@@ -2092,7 +2098,19 @@ impl eframe::App for App {
             return;
         }
         let screen = ctx.content_rect();
-        form::update(&ctx);
+        let form = form::update(&ctx);
+        self.mobile.update(&ctx, form);
+        let touch = form != form::FormFactor::Desktop;
+        let phone = self.mobile.phone();
+        // egui lays the root out over the whole screen: on a touch screen everything goes
+        // inside the system's bars, and only the background reaches under them.
+        let mut inside;
+        let ui = if touch {
+            inside = ui.new_child(egui::UiBuilder::new().max_rect(screen));
+            &mut inside
+        } else {
+            ui
+        };
 
         self.sync_look();
         let look = self.look();
@@ -2182,11 +2200,12 @@ impl eframe::App for App {
             return;
         }
         // Now playing all the way up paints over all of it, under the player bar too.
-        if np >= 1.0 {
+        if np >= 1.0 && !touch {
             // Not drawn, but now playing's own backdrop runs on the same clock.
             shell::background_clock(self, now);
         } else {
-            shell::background(self, ui, screen, now);
+            // The whole screen, which on a desktop is `screen`.
+            shell::background(self, ui, ctx.viewport_rect(), now);
         }
         if !self.fullscreen && !covered {
             // The top of the window, down to the search box's row: what's on it comes after.
@@ -2201,7 +2220,7 @@ impl eframe::App for App {
             ctx.set_sublayer(nowplaying::layer(), bar);
             bar
         });
-        if !self.fullscreen {
+        if !self.fullscreen && !phone {
             let pages = theme::set_mode(&ctx, bar_light);
             let floating = look.chrome.player_bar == crate::preset::PlayerBar::Floating;
             let bar_alpha = app_style.bar_alpha.clamp(0.0, 1.0);
@@ -2250,7 +2269,10 @@ impl eframe::App for App {
         if self.fullscreen || covered {
             shell::sidebar_resize_settle(self, &ctx);
         }
-        if !self.fullscreen && !covered {
+        if phone && !self.fullscreen {
+            mobile::shell(self, ui, over_np, bar_light, light, covered, now);
+        }
+        if !self.fullscreen && !covered && !phone {
             use crate::preset::SidebarStyle;
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
             // Clear over the top of a page, filling in as it scrolls.
@@ -2427,6 +2449,7 @@ impl eframe::App for App {
         #[cfg(target_os = "android")]
         crate::android::input(ctx, raw);
         dev::dev_script(ctx, raw);
+        mobile::back_key(self, ctx, raw);
         row_drag::note_pointer(ctx, &raw.events);
         // Dev hook: YTM_LOG_WHEEL=1 logs the wheel events the window sends.
         if dev_var("YTM_LOG_WHEEL").is_some() {

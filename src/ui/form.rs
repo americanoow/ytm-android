@@ -5,7 +5,7 @@
 //! desktop window (`auto` goes by its size), and `YTM_LAYOUT_CHECK=1` warns, once each,
 //! about content wider than its room and touch targets that are too small.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use egui::{Rect, Vec2, vec2};
@@ -97,6 +97,11 @@ pub fn metrics_of(form: FormFactor) -> Option<Metrics> {
     }
 }
 
+/// The sizes of the layout this frame is drawn in; `None` on a desktop.
+pub fn metrics(ctx: &egui::Context) -> Option<Metrics> {
+    metrics_of(current(ctx))
+}
+
 /// What `YTM_FORM` asks for: a layout, `auto` (by size), or nothing.
 fn chosen(asked: Option<&str>, android: bool, by_size: impl FnOnce() -> FormFactor) -> FormFactor {
     match asked {
@@ -164,13 +169,31 @@ fn warn_once(what: String) {
     }
 }
 
+/// Frames in a row something has to be too wide before it counts: a page's first frames,
+/// and those after a resize, are laid out by sizes from before.
+const SETTLED: u32 = 30;
+
+/// How many frames in a row `part` has been too wide, this one included.
+fn run_of(part: &str, wide: bool) -> u32 {
+    static RUNS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+    let mut runs = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let run = runs.get_or_insert_default().entry(part.to_owned()).or_default();
+    *run = if wide { run.saturating_add(1) } else { 0 };
+    *run
+}
+
 /// With `YTM_LAYOUT_CHECK`, in a touch layout: `part` needs `needed` points across and has `room`.
 pub fn check_width(ctx: &egui::Context, part: &str, needed: f32, room: f32) {
-    if checking()
-        && current(ctx) != FormFactor::Desktop
-        && let Some(over) = overflow(needed, room)
-    {
-        warn_once(format!("{part} is {over:.0} pt wider than its {room:.0}"));
+    if !checking() || current(ctx) == FormFactor::Desktop {
+        return;
+    }
+    let over = overflow(needed, room);
+    let run = run_of(part, over.is_some());
+    match over {
+        Some(over) if run == SETTLED => warn_once(format!("{part} is {over:.0} pt wider than its {room:.0}")),
+        // Frames only come when something asks: ask until it's settled either way.
+        Some(_) if run < SETTLED => ctx.request_repaint(),
+        _ => {}
     }
 }
 

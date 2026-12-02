@@ -146,10 +146,18 @@ extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeInsets<'a
     wake();
 }
 
-/// The system's back button or gesture: Escape, which closes what's open.
+/// Out of the app, which goes on playing in the background.
+pub fn leave() {
+    with_activity(|env, activity| {
+        env.call_method(activity, "leave", "()V", &[])?;
+        Ok(())
+    });
+}
+
+/// The system's back button or gesture, which the UI decides the meaning of.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeBack<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
-    typed(key(egui::Key::Escape));
+    typed(key(egui::Key::BrowserBack));
 }
 
 #[unsafe(no_mangle)]
