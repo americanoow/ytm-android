@@ -74,6 +74,8 @@ pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
         let radius = theme::card_radius() + 4.0;
         widgets::soft_shadow(ui, art.translate(vec2(0.0, 12.0)), radius, 32.0, 0.45);
         widgets::paint_cover(ui, art, &track.thumbs, radius, 1.0);
+        // In the room a tall screen leaves over the cover.
+        super::super::praise::over_cover(ui, art_room.with_max_y(art.top()), 4);
     }
 
     // Centred in the column when it's beside the cover.
