@@ -38,7 +38,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "src/{appicon,art,backdrop,bidi,canvas,fullscreen,hotkeys,images,preset,renderer,rtss,shader,theme,tray}.rs"
-          - "src/ui/{arrive,autoscroll,bar_swipe,colorpick,comments,dev,hotkeys,mini,nowplaying,pace,palette,row_drag,shell,titlebar,vector,wheel}.rs"
+          - "src/ui/{arrive,autoscroll,bar_swipe,colorpick,comments,dev,form,hotkeys,mini,nowplaying,pace,palette,row_drag,shell,titlebar,vector,wheel}.rs"
           - assets/themes/**
 
 "area: library":

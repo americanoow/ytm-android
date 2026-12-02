@@ -63,6 +63,9 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         ui.add_space(40.0 + insets[1]);
     });
     app.page_scrolled = out.state.clamped_offset().y;
+    if super::form::checking() {
+        super::form::check_width(ui.ctx(), &format!("page {page:?}"), out.content_size.x, out.inner_rect.width());
+    }
     selection_bar(app, ui.ctx(), &page, out.inner_rect);
     // Infinite scroll on home: fetch the next shelves when nearing the bottom.
     if page == Page::Home {

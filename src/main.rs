@@ -79,6 +79,12 @@ use crossbeam_channel::unbounded;
 pub const DEFAULT_SIZE: [f32; 2] = [1200.0, 780.0];
 pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
 
+/// The window's least size: `MIN_SIZE`, unless the dev hook `YTM_FORM` is trying a phone's
+/// or tablet's layout, which needs a window as small as theirs.
+pub fn min_size() -> [f32; 2] {
+    if std::env::var_os("YTM_FORM").is_some() { [320.0, 320.0] } else { MIN_SIZE }
+}
+
 fn main() -> eframe::Result {
     // glibc gives each thread that allocates its own heap (up to 8 per core), and what a
     // song frees in one isn't reused by the next song's threads: on Linux the app grew a
@@ -152,7 +158,7 @@ fn main() -> eframe::Result {
         .with_title("YT Music")
         .with_app_id("ytm-rs")
         .with_inner_size(DEFAULT_SIZE)
-        .with_min_inner_size(MIN_SIZE)
+        .with_min_inner_size(min_size())
         // Windows, and Linux where the desktop draws none: the app draws its own title
         // bar (see `ui::titlebar`).
         .with_decorations(!ui::custom_titlebar())

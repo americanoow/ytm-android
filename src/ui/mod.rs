@@ -16,6 +16,7 @@ mod related;
 mod dev;
 mod dialogs;
 mod find;
+mod form;
 mod hotkeys;
 mod integrations;
 mod jam;
@@ -2091,6 +2092,7 @@ impl eframe::App for App {
             return;
         }
         let screen = ctx.content_rect();
+        form::update(&ctx);
 
         self.sync_look();
         let look = self.look();
@@ -2807,7 +2809,7 @@ fn fit_window_to_monitor(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(done, true));
     // A saved size below the minimum (closed while minimized saves a tiny one, which
     // eframe restores as-is) would open a window too small to see: start over centred.
-    let min = egui::Vec2::from(crate::MIN_SIZE);
+    let min = egui::Vec2::from(crate::min_size());
     if maximized != Some(true) && (outer.width() < min.x || outer.height() < min.y) {
         let size = egui::Vec2::from(crate::DEFAULT_SIZE).min(monitor * 0.9).max(min);
         log::info!("window {outer:?} is below the minimum size; resetting to {size:?}");

@@ -17,6 +17,7 @@ pub fn pointer_on(resp: &Response) -> bool {
 
 pub fn named(resp: Response, name: &str) -> Response {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    super::form::check_target(&resp, name);
     resp
 }
 

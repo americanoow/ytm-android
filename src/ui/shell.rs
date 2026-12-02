@@ -1234,6 +1234,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) {
             }
         });
     });
+    super::form::check_width(ui.ctx(), "top bar", ui.min_rect().width(), ui.max_rect().width());
 }
 
 /// The account button: the picture, or the name's first letter, or a person when signed

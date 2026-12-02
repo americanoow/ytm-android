@@ -1040,7 +1040,7 @@ impl Mini {
             ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(vec2(max, h)));
         } else {
             ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(Vec2::INFINITY));
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(Vec2::from(crate::MIN_SIZE)));
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(Vec2::from(crate::min_size())));
         }
         self.limits_scale = Some(ctx.pixels_per_point());
     }
