@@ -223,7 +223,7 @@ fn sheet(app: &mut App, ui: &mut Ui, area: Rect, now: f64) {
 
     let handle = Rect::from_min_size(sheet.min, vec2(sheet.width(), 24.0));
     ui.painter().rect_filled(Rect::from_center_size(handle.center(), vec2(40.0, 4.0)), 2.0, DIM.gamma_multiply(0.6));
-    let drag = named(ui.interact(handle.translate(vec2(0.0, -6.0)).expand2(vec2(0.0, 12.0)), id.with("handle"), Sense::click_and_drag()), crate::tr!("ui-now-playing"));
+    let drag = named(ui.interact(handle.translate(vec2(0.0, -6.0)).expand2(vec2(0.0, 12.0)), id.with("handle"), Sense::click_and_drag()), crate::tr!("nav-resize-panel"));
     if drag.clicked() {
         app.mobile.sheet_tall = !app.mobile.sheet_tall;
     }

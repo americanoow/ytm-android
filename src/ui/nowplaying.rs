@@ -392,7 +392,8 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         // Around the ⋯ button and where they'll show, a little below the header too.
         let near = Rect::from_min_max(pos2(ui.cursor().right() - full_w - 48.0, header.top()), pos2(menu_right + 24.0, header.bottom() + 24.0));
         let hovered = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| near.contains(p));
-        let t = theme::anim_bool(ui.ctx(), "np-header-extras", hovered || focused, 0.2);
+        // A finger can't come near to bring them out: on a touch screen they stay.
+        let t = theme::anim_bool(ui.ctx(), "np-header-extras", hovered || focused || widgets::least_target(ui.ctx()) > 0.0, 0.2);
         if t <= 0.0 {
             ui.ctx().data_mut(|d| d.insert_temp(id, (full_w, false)));
             return;

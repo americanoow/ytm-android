@@ -944,7 +944,7 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     if mark_w > 0.0 {
         download_mark(ui, rect.left(), sub_y + 8.0, 1.0);
     }
-    let links: &[crate::model::Link] = if super::mobile::sheet::phone(ui.ctx()) { &[] } else { &c.links };
+    let links: &[crate::model::Link] = if least_target(ui.ctx()) > 0.0 { &[] } else { &c.links };
     linked_text(ui, pos2(rect.left() + mark_w, sub_y), &c.subtitle, links, theme::regular(13.0), theme::with_alpha(theme::text_dim(), cl.subtitle_alpha), width - least_target(ui.ctx()).max(36.0) - mark_w, acts);
     // On the subtitle line, whose width leaves room for it, so a two-line title never sits under it.
     let more_rect = Rect::from_center_size(pos2(rect.right() - (least_target(ui.ctx()) / 2.0).max(16.0), sub_y + 8.0), Vec2::splat(30.0));
@@ -1768,12 +1768,14 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     }
     title_at(ui, pos2(title_x, title_y), &t.title, t.explicit, theme::semibold(14.5), title_col, title_room);
     if let Some(sub) = &sub {
-        // On a phone a tap anywhere on the row plays: a name that opened its artist would
+        // Under a finger a tap anywhere on the row plays: a name that opened its artist would
         // be in the way of that, and the row's menu has the artist.
-        let links: &[crate::model::Link] = if phone { &[] } else { &t.artists };
+        let links: &[crate::model::Link] = if touch.is_some() { &[] } else { &t.artists };
         linked_text(ui, pos2(x + mark_w, cy + 2.0), sub, links, theme::regular(13.0), dim, title_w - mark_w, acts);
     }
     if let (Some(px), Some(p)) = (plays_x, &plays) {
+        // On a tablet's narrower row the count would run into the time: it ends before it.
+        let px = if touch.is_some() { px.min(text_right - 12.0 - galley(ui, p, theme::regular(13.5), dim, f32::INFINITY).size().x) } else { px };
         ui.painter().text(pos2(px, cy), Align2::LEFT_CENTER, p, theme::regular(13.5), dim);
     }
     if let (Some(ax), Some(album)) = (album_x, &t.album) {

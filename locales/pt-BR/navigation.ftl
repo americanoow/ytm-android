@@ -23,6 +23,7 @@ nav-forward = Avançar
 nav-refresh = Atualizar
 nav-refresh-shortcut = Atualizar (F5)
 nav-search = Buscar
+nav-resize-panel = Redimensionar painel
 nav-search-music = Buscar faixas, álbuns e artistas
 nav-search-podcasts = Buscar faixas, álbuns, artistas e podcasts
 nav-clear-search = Limpar busca

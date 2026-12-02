@@ -9,10 +9,10 @@ bloco: do mais útil para o menos.
 
 | Item | Hoje | Caminho sugerido |
 | --- | --- | --- |
-| Layout para tela estreita | A interface é a do desktop, pensada para 760×480 ou mais | Um modo "celular" em `src/ui/shell.rs`: barra lateral vira navegação inferior, player em tela cheia ao tocar na barra, listas com menos colunas |
-| Toque | Toque funciona como mouse; menus de clique direito não têm equivalente | Toque longo abre o menu de contexto; alvos maiores; gestos de arrastar na barra do player (`ui/bar_swipe.rs`) |
+| Layout para tela estreita | Celular: barra inferior, mini player, player próprio com painéis inferiores, páginas e Ajustes empilhados. Tablet: a barra lateral recolhida e tamanhos de toque (`src/ui/form.rs`, `src/ui/mobile/`) | Player próprio para tablet; Transferir (depois do login) e diálogos revisados no aparelho; celular deitado com barras mais baixas |
+| Toque | Toque longo abre menus como painéis inferiores; alvos de 48 dp; arrastar fecha o player e os painéis | Alvos ainda pequenos: nomes de artista dentro de textos e os corações da barra do player no tablet |
 | Teclado virtual | Texto simples via uma `View` própria (`MainActivity.KeyboardView`) | Copiar, colar, seleção e composição completa: migrar para GameActivity + GameTextInput |
-| Botão voltar | Vira Esc; duas vezes sai | Uma pilha de navegação que o voltar percorre, com o gesto preditivo |
+| Botão voltar | Fecha menu, painel, player, busca e volta páginas; na primeira tela vai para segundo plano | Gesto preditivo |
 | Área de transferência e links | Verificar no aparelho; links podem não abrir | Abrir URLs com `Intent.ACTION_VIEW` via JNI |
 | Leitor de tela | Desligado (`accesskit` exige GameActivity) | Vem junto com a migração para GameActivity |
 

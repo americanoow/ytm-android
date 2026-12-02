@@ -266,7 +266,8 @@ pub fn overlay_light(painter: &egui::Painter, area: Rect, o: &crate::preset::Ove
 
 /// The ☰ button at the top of the sidebar: collapses it to an icon rail and back.
 fn menu_button(app: &mut App, ui: &mut Ui) {
-    let (r, resp) = ui.allocate_exact_size(vec2(40.0, 32.0), Sense::click());
+    let least = widgets::least_target(ui.ctx());
+    let (r, resp) = ui.allocate_exact_size(vec2(40.0_f32.max(least), 32.0_f32.max(least)), Sense::click());
     let label = if is_rail(app) { crate::tr!("nav-expand-sidebar") } else { crate::tr!("settings-collapse-sidebar") };
     let resp = named(resp, label).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
@@ -277,8 +278,16 @@ fn menu_button(app: &mut App, ui: &mut Ui) {
         ui.painter().line_segment([pos2(r.center().x - 8.0, y), pos2(r.center().x + 8.0, y)], egui::Stroke::new(1.8, color));
     }
     if resp.clicked() {
-        app.sidebar_collapsed = !app.sidebar_collapsed;
+        if tablet(app) {
+            app.mobile.rail_open = !app.mobile.rail_open;
+        } else {
+            app.sidebar_collapsed = !app.sidebar_collapsed;
+        }
     }
+}
+
+fn tablet(app: &App) -> bool {
+    app.mobile.form == super::form::FormFactor::Tablet
 }
 
 /// How the theme draws nav items.
@@ -442,8 +451,12 @@ pub fn rail_w(app: &App) -> f32 {
 }
 
 /// Whether the sidebar shows as a rail: the listener's choice, turned around in a theme
-/// that starts as one, so the same button opens and closes it either way.
+/// that starts as one, so the same button opens and closes it either way. A tablet has the
+/// rail until it's opened there, which leaves the desktop's own choice alone.
 pub fn is_rail(app: &App) -> bool {
+    if tablet(app) {
+        return !app.mobile.rail_open;
+    }
     app.sidebar_collapsed != app.look().app.nav_item.rail
 }
 
@@ -521,7 +534,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         } else {
             logo_name(ui, &logo, app.accent_color())
         };
-        let resp = ui.interact(r.union(text_r), ui.scope_id().with("logo-home"), if collapsed { Sense::hover() } else { Sense::click() });
+        let resp = ui.interact(widgets::finger_rect(ui.ctx(), r.union(text_r)), ui.scope_id().with("logo-home"), if collapsed { Sense::hover() } else { Sense::click() });
         let resp = named(resp, crate::tr!("settings-home"));
         let resp = if collapsed { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
         if resp.clicked() && !collapsed {
@@ -534,6 +547,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let mut go_to: Option<Page> = None;
     let look = NavLook::of(app);
     let nav_h = if item.rail_labels { lerp(item.height..=item.rail_height.unwrap_or(item.height.max(62.0)), t) } else { lerp(item.height..=item.rail_height.unwrap_or(item.height), t) };
+    let nav_h = nav_h.max(widgets::least_target(ui.ctx()));
     let p = app.page.clone();
     let logged_in = app.logged_in;
     let nav = |ui: &mut Ui, glyph: char, label: &str, page: Page, selected: bool, go_to: &mut Option<Page>| {
@@ -915,7 +929,7 @@ pub fn sidebar_resize_handle(app: &mut App, ctx: &egui::Context, drawn: Rect) {
 /// which the bundled subset doesn't have.
 fn refresh_button(ui: &mut Ui) -> egui::Response {
     const SIZE: f32 = 18.0;
-    let d = SIZE + 18.0;
+    let d = (SIZE + 18.0).max(widgets::least_target(ui.ctx()));
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
     let resp = named(resp, crate::tr!("nav-refresh")).on_hover_text(crate::tr!("nav-refresh-shortcut")).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
@@ -1055,7 +1069,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) {
 
         // Room for the account button, and the window buttons when they're over this row;
         // in a narrow window the box gives way rather than run under them.
-        let reserve = if in_notch { 0.0 } else { 50.0 } + super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0);
+        let reserve = if in_notch { 0.0 } else { 14.0 + widgets::least_target(ui.ctx()).max(36.0) } + super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0);
         let narrowest = if super::titlebar::custom() { 120.0 } else { 240.0 };
         let sl = &app.look().app.search_look;
         let (lead, width) = search_box_layout(
@@ -1069,14 +1083,14 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) {
         if lead > 0.0 {
             ui.add_space(lead);
         }
-        let size = vec2(width, sl.height.max(30.0));
+        let size = vec2(width, sl.height.max(30.0).max(widgets::least_target(ui.ctx())));
         search_field(app, ui, size);
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0));
             if !in_notch {
-                let (r, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-                account_button(app, ui, r, resp, 18.0);
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(widgets::least_target(ui.ctx()).max(36.0)), Sense::click());
+                account_button(app, ui, Rect::from_center_size(r.center(), Vec2::splat(36.0)), resp, 18.0);
             }
             if app.loading {
                 ui.add_space(10.0);
@@ -2291,7 +2305,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     }
     let play_size = chrome.play_scale.clamp(0.8, 1.5);
     let pr = Rect::from_center_size(center, Vec2::splat(46.0 * play_size));
-    let presp = ui.interact(pr, ui.scope_id().with("play"), Sense::click());
+    let presp = ui.interact(widgets::finger_rect(ui.ctx(), pr), ui.scope_id().with("play"), Sense::click());
     let presp = named(presp, if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }).on_hover_cursor(egui::CursorIcon::PointingHand);
     let ph = theme::anim_bool(ui.ctx(), presp.id.with("h"), presp.hovered(), 0.15);
     let controls = &app.look().app.controls;
@@ -2433,7 +2447,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         Rect::from_center_size(pos2(slider.left() - 18.0, cy), Vec2::splat(32.0))
     };
     let vglyph = if vol == 0.0 { icon::VOLUME_X } else if vol < 0.5 { icon::VOLUME_1 } else { icon::VOLUME_2 };
-    let mresp = named(ui.interact(vi, ui.scope_id().with("mute"), Sense::click()), crate::tr!("ui-mute")).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mresp = named(ui.interact(widgets::finger_rect(ui.ctx(), vi), ui.scope_id().with("mute"), Sense::click()), crate::tr!("ui-mute")).on_hover_cursor(egui::CursorIcon::PointingHand);
     icon_at(ui, vi.center(), vglyph, 18.0, if mresp.hovered() { theme::text() } else { theme::text_dim() });
     if compact_vol {
         let pop_id = ui.scope_id().with("vol-pop");

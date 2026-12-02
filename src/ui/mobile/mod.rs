@@ -18,6 +18,8 @@ use crate::theme;
 #[derive(Default)]
 pub(super) struct Mobile {
     pub form: FormFactor,
+    /// A tablet's sidebar has been opened from its rail.
+    pub rail_open: bool,
     /// The page the search field was opened over, while it's open there.
     search_over: Option<Page>,
     /// The on-screen keyboard is up.
