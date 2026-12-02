@@ -20,6 +20,8 @@ pub(super) struct Mobile {
     search_over: Option<Page>,
     /// The on-screen keyboard is up.
     keyboard: bool,
+    /// The app's own volume has been brought up to full.
+    full_volume: bool,
 }
 
 /// The keyboard takes at least this share of the screen's height; the system's own bar
@@ -78,6 +80,12 @@ pub(super) fn shell(app: &mut App, ui: &mut Ui, over_np: Option<egui::LayerId>, 
     // Gone somewhere else from the search field: it isn't open any more.
     if app.mobile.search_over.as_ref().is_some_and(|p| *p != app.page) {
         app.mobile.search_over = None;
+    }
+    // A phone's volume keys set how loud it is, and this layout has no slider of the app's
+    // own: left low or muted (saved from the desktop's layout), nothing here could raise
+    // it. Not in a test run that asked for silence.
+    if !std::mem::replace(&mut app.mobile.full_volume, true) && std::env::var_os("YTM_MUTE").is_none() {
+        app.audio.set_volume(1.0);
     }
     let pages_mode = theme::set_mode(&ctx, bar_light);
     let fill = shell::bar_fill(app.look(), 0.96);
