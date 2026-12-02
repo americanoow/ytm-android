@@ -127,6 +127,10 @@ fn big_button(ui: &mut Ui, label: &str, accent: Color32, enabled: bool, width: f
 }
 
 fn breadcrumb(app: &mut App, ui: &mut Ui) {
+    // A phone's top bar has the way back, and the trail is too small to tap.
+    if super::mobile::sheet::phone(ui.ctx()) {
+        return;
+    }
     let g = widgets::galley(ui, &[crate::tr!("settings-title"), crate::tr!("settings-connections"), crate::tr!("transfer-title")].join(" › "), theme::regular(13.0), theme::text_dim(), 400.0);
     let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::click());
     let resp = named(resp, crate::tr!("transfer-back-settings")).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -204,7 +208,8 @@ fn setup(app: &mut App, ui: &mut Ui) {
         let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
         badge(ui, r);
         ui.add_space(6.0);
-        ui.label(RichText::new(crate::tr!("transfer-title")).font(theme::bold(30.0)).color(theme::text()));
+        let px = super::form::metrics(ui.ctx()).map_or(30.0, |m| m.title_px.min(22.0));
+        ui.label(RichText::new(crate::tr!("transfer-title")).font(theme::bold(px)).color(theme::text()));
     });
     ui.add_space(4.0);
     dim(ui, crate::tr!("transfer-intro"));

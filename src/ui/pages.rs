@@ -2111,7 +2111,7 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
     FILTER.set(SettingsFilter { words, ..Default::default() });
     let narrow = region.width() < SETTINGS_NARROW;
     // Clear of the window's own buttons, which stay over it.
-    let top = if super::titlebar::custom() || cfg!(target_os = "macos") { 44.0 } else { 16.0 };
+    let top = if super::titlebar::custom() || cfg!(target_os = "macos") { 44.0 } else if super::form::metrics(ctx).is_some() { 4.0 } else { 16.0 };
     let sheet = if narrow {
         region.with_min_y(region.top() + top)
     } else {
@@ -2257,14 +2257,17 @@ fn settings_body(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let mut column = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
     column.set_clip_rect(rect.intersect(ui.clip_rect()));
-    area.show_viewport(&mut column, |ui, viewport| {
+    let out = area.show_viewport(&mut column, |ui, viewport| {
         let w = ui.available_width();
-        let col = (w - 48.0).clamp(0.0, SETTINGS_COLUMN);
+        let col = (w - if phone(ui) { 24.0 } else { 48.0 }).clamp(0.0, SETTINGS_COLUMN);
         let side = ((w - col) / 2.0).min(127.0) as i8;
         egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 0, bottom: 0 }).show(ui, |ui| {
             ui.set_width(col);
             if filtering() {
                 for tab in SettingsTab::ALL {
+                    if desktop_only(ui.ctx(), tab) {
+                        continue;
+                    }
                     FILTER.with_borrow_mut(|f| f.tab = tab.label());
                     settings_tab(app, ui, tab);
                 }
@@ -2288,6 +2291,9 @@ fn settings_body(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
     });
+    if super::form::checking() {
+        super::form::check_width(ui.ctx(), &format!("settings {}", app.settings_tab.label()), out.content_size.x, out.inner_rect.width());
+    }
 }
 
 /// Empty room under the settings, `h` tall now, when a section folds away (Discord's,
@@ -2322,6 +2328,12 @@ fn settle_room(ctx: &egui::Context, needed: f32, fill: f32, h: f32) -> f32 {
         ctx.request_repaint();
     }
     room
+}
+
+/// Whether `tab` is only about a desktop's windows, keyboard and programs, and the
+/// screen is a touch one.
+fn desktop_only(ctx: &egui::Context, tab: SettingsTab) -> bool {
+    super::form::metrics(ctx).is_some() && matches!(tab, SettingsTab::Mini | SettingsTab::Shortcuts | SettingsTab::AppIcon | SettingsTab::Discord)
 }
 
 /// Picking a category ends a search: it's where you were looking to go.
@@ -2389,6 +2401,9 @@ fn settings_nav(app: &mut App, ui: &mut Ui, chevrons: bool) {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), if i == 0 { 24.0 } else { 34.0 }), Sense::hover());
             ui.painter().text(pos2(rect.left() + 10.0, rect.bottom() - 7.0), Align2::LEFT_BOTTOM, group, theme::semibold(12.0), theme::text_faint());
             for &tab in tabs {
+                if desktop_only(ui.ctx(), tab) {
+                    continue;
+                }
                 let selected = !chevrons && !filtering() && tab == app.settings_tab;
                 if settings_nav_row(ui, tab, selected, chevrons, accent).clicked() {
                     pick = Some(tab);
@@ -2403,7 +2418,8 @@ fn settings_nav(app: &mut App, ui: &mut Ui, chevrons: bool) {
 }
 
 fn settings_nav_row(ui: &mut Ui, tab: SettingsTab, selected: bool, chevron: bool, accent: Color32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if chevron { 44.0 } else { 32.0 }), Sense::click());
+    let tall = widgets::least_target(ui.ctx()).max(if chevron { 44.0 } else { 32.0 });
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::click());
     let resp = named(resp, tab.label()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.15);
@@ -2421,7 +2437,8 @@ fn settings_nav_row(ui: &mut Ui, tab: SettingsTab, selected: bool, chevron: bool
 }
 
 fn settings_search(app: &mut App, ui: &mut Ui) {
-    let (rect, field) = ui.allocate_exact_size(vec2(ui.available_width(), SETTINGS_SEARCH_H), Sense::click());
+    let tall = widgets::least_target(ui.ctx()).max(SETTINGS_SEARCH_H);
+    let (rect, field) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::click());
     let field = field.on_hover_cursor(egui::CursorIcon::Text);
     ui.painter().rect_filled(rect, 9.0, theme::glass(0.07));
     widgets::icon_at(ui, pos2(rect.left() + 16.0, rect.center().y), icon::SEARCH, 14.0, theme::text_dim());
@@ -4687,7 +4704,7 @@ fn stereo_settings(app: &mut App, ui: &mut Ui) {
 
 /// A dropdown's closed state: the chosen value and a chevron on a glass pill.
 pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, widgets::least_target(ui.ctx()).max(36.0)), Sense::click());
     let resp = widgets::named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
@@ -4722,7 +4739,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
 
 /// An option with an icon before it.
 fn option_row_marked(ui: &mut Ui, label: &str, mark: Option<char>, selected: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), widgets::least_target(ui.ctx()).max(34.0)), Sense::click());
     let resp = widgets::named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     if h > 0.0 || selected {
@@ -4838,6 +4855,9 @@ pub(super) fn setting_row_wide(ui: &mut Ui, title: &str, desc: Option<&str>, con
     setting_row_response(ui, title, desc, control_w, control);
 }
 
+/// The widest a control is that still sits beside its text on a phone.
+const BESIDE: f32 = 80.0;
+
 /// A settings row, and its hover response; `None` when a search leaves it out.
 fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w: f32, control: impl FnOnce(&mut Ui)) -> Option<egui::Response> {
     if !filter_show(ui, &format!("{title} {}", desc.unwrap_or_default())) {
@@ -4847,17 +4867,29 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
     // A control wider than its room (a long button label, in some languages) takes
     // more, as wide as it was last frame, so the text never runs under it.
     let drawn = ui.scope_id().with(("setting-control", title));
-    let control_w = control_w.max(ui.data(|d| d.get_temp::<f32>(drawn)).unwrap_or(0.0));
-    let text_w = (w - control_w - 20.0).max(200.0);
+    let last = ui.data(|d| d.get_temp::<f32>(drawn));
+    // A phone's row has room beside its text for a switch; anything wider goes under it.
+    // Which this is shows once it's been drawn.
+    let narrow = phone(ui);
+    let below = narrow && last.is_none_or(|used| used > BESIDE);
+    let control_w = match last {
+        _ if below => 0.0,
+        Some(used) if narrow => used,
+        _ => control_w.max(last.unwrap_or(0.0)),
+    };
+    let gutter = if below { 0.0 } else if narrow { 12.0 } else { 20.0 };
+    let text_w = if narrow { w - control_w - gutter } else { (w - control_w - 20.0).max(200.0) };
     let base = widgets::ui_base();
     let title_g = widgets::galley_based(ui, title, theme::semibold(14.5), theme::text(), text_w, base);
-    // Up to three lines, and as many again for each line the description starts itself.
-    let desc_g = desc.map(|d| widgets::galley_wrapped_based(ui, d, theme::regular(12.5), theme::text_dim(), text_w, 3 * (1 + d.matches('\n').count()), base));
+    // Up to three lines (a phone's narrow rows, eight), and as many again for each line the
+    // description starts itself.
+    let lines = if narrow { 8 } else { 3 };
+    let desc_g = desc.map(|d| widgets::galley_wrapped_based(ui, d, theme::regular(12.5), theme::text_dim(), text_w, lines * (1 + d.matches('\n').count()), base));
     let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 3.0);
-    let h = (text_h + 26.0).max(58.0);
-    let (rect, row) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    let h = if below { text_h + 16.0 } else { (text_h + 26.0).max(58.0) };
+    let (rect, mut row) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let fade = if ui.is_enabled() { 1.0 } else { 0.45 };
-    let top = rect.center().y - text_h / 2.0;
+    let top = if below { rect.top() + 12.0 } else { rect.center().y - text_h / 2.0 };
     // In a right-to-left language, the text starts at the right of its column.
     let x = |g: &egui::Galley| if base.is_some() { rect.left() + text_w - g.size().x } else { rect.left() };
     let title_pos = pos2(x(&title_g), top);
@@ -4866,11 +4898,21 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
         let desc_pos = pos2(x(&g), top + title_g.size().y + 3.0);
         widgets::galley_tipped(ui, desc_pos, g, theme::with_alpha(theme::text_dim(), fade), d);
     }
-    let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 20.0, rect.top()), rect.max);
+    let ctl = if below {
+        Rect::from_min_size(pos2(rect.left(), rect.bottom()), vec2(w, widgets::least_target(ui.ctx())))
+    } else {
+        Rect::from_min_max(pos2(rect.left() + text_w + gutter, rect.top()), rect.max)
+    };
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)));
     control(&mut cui);
     let used = cui.min_rect().width();
-    if used > control_w + 0.5 {
+    if below {
+        let drawn_in = cui.min_rect().union(ctl);
+        let under = ui.allocate_rect(Rect::from_min_max(ctl.min, pos2(ctl.right(), drawn_in.bottom() + 6.0)), Sense::hover());
+        row = row.union(under);
+    }
+    let changed = if narrow { last.is_none_or(|last| (used - last).abs() > 0.5) } else { used > control_w + 0.5 };
+    if changed {
         ui.data_mut(|d| d.insert_temp(drawn, used));
         ui.ctx().request_repaint();
     }
@@ -4893,7 +4935,9 @@ fn divider_line(ui: &mut Ui) {
 pub(super) fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> egui::Response {
     let tl = crate::preset::active().app.toggle_look;
     let [tw, th] = tl.size.unwrap_or([44.0, 26.0]);
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(tw, th), Sense::click());
+    let least = widgets::least_target(ui.ctx());
+    let (hit, mut resp) = ui.allocate_exact_size(vec2(tw.max(least), th.max(least)), Sense::click());
+    let rect = Rect::from_center_size(hit.center(), vec2(tw, th));
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -4950,9 +4994,11 @@ fn step_slider_home(ui: &mut Ui, v: &mut f32, (lo, hi, step): (f32, f32, f32), f
         let (rect, _) = ui.allocate_exact_size(vec2(w.unwrap_or(g.size().x), 26.0), Sense::hover());
         ui.painter().galley(pos2(rect.right() - g.size().x, rect.center().y - g.size().y / 2.0), g, color);
     };
-    let end = |ui: &Ui, v: f32| widgets::galley(ui, &text(v), theme::regular(12.0), theme::text_dim(), 60.0);
+    // A phone's row is the slider's own: a value in words ("Off") has room to be read.
+    let value_w: f32 = if phone(ui) { 76.0 } else { 40.0 };
+    let end = |ui: &Ui, v: f32| widgets::galley(ui, &text(v), theme::regular(12.0), theme::text_dim(), value_w.max(60.0));
     let (hi_g, lo_g) = (end(ui, hi), end(ui, lo));
-    label(ui, widgets::galley(ui, &text(*v), theme::semibold(13.0), theme::text(), 60.0), Some(40.0), theme::text());
+    label(ui, widgets::galley(ui, &text(*v), theme::semibold(13.0), theme::text(), value_w.max(60.0)), Some(value_w), theme::text());
     ui.add_space(6.0);
     label(ui, hi_g, None, theme::text_dim());
     // Shorter where the row hasn't the room (a narrow window), not over its description.
@@ -4972,7 +5018,7 @@ pub(super) fn slider_track(ui: &mut Ui, v: &mut f32, range: (f32, f32, f32), fro
 
 /// [`slider_track`] with the fill's start and the double-click's home apart.
 pub(super) fn slider_track_home(ui: &mut Ui, v: &mut f32, (lo, hi, step): (f32, f32, f32), fill_from: Option<f32>, home: Option<f32>, width: f32, name: &str) -> egui::Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click_and_drag());
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, widgets::least_target(ui.ctx()).max(26.0)), Sense::click_and_drag());
     let track = Rect::from_center_size(rect.center(), vec2(rect.width() - 16.0, 4.0));
     let old = *v;
     // Back home on a double-click, as the equalizer's bands go back to 0.
@@ -5017,8 +5063,9 @@ pub(super) fn keycap(ui: &Ui, right: egui::Pos2, key: &str) -> f32 {
 /// Theme preset gallery: one card per preset with its cover, name and creators.
 fn themes(app: &mut App, ui: &mut Ui, shown: &[&crate::preset::Preset]) {
     let avail = ui.available_width();
-    let gap = 16.0;
-    let cols = ((avail + gap) / (200.0 + gap)).floor().max(1.0);
+    let gap = if phone(ui) { 10.0 } else { 16.0 };
+    let least = if phone(ui) { 140.0 } else { 200.0 };
+    let cols = ((avail + gap) / (least + gap)).floor().max(1.0);
     let w = ((avail + gap) / cols - gap).floor();
     let mut picked = None;
     ui.scope(|ui| {
