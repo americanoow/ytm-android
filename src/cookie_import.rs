@@ -1,5 +1,4 @@
-//! Signing in without a webview (Android): the cookies a browser exported or showed, or
-//! the web cookies Google gives for a microG account's token.
+//! Signing in without a webview (Android): the cookies a browser exported or showed.
 
 /// The `Cookie` header for youtube.com out of `text`: a `cookies.txt` file's lines, or a
 /// request's `Cookie` header. `None` without the signed-in session's `SAPISID`.
@@ -59,63 +58,6 @@ fn set(cookies: &mut Vec<(String, String)>, name: &str, value: &str) {
 
 fn header(cookies: &[(String, String)]) -> String {
     cookies.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ")
-}
-
-/// The youtube.com cookies for an `OAuthLogin` token: the token buys a one-time
-/// "uberauth" code, and `MergeSession` turns that into a web session, handing the cookies
-/// out along a chain of redirects.
-#[cfg(target_os = "android")]
-pub fn from_oauth(token: &str) -> anyhow::Result<String> {
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    rt.block_on(exchange(token))
-}
-
-#[cfg(target_os = "android")]
-async fn exchange(token: &str) -> anyhow::Result<String> {
-    use anyhow::Context;
-    use reqwest::header;
-
-    let http = crate::proxy::apply(reqwest::Client::builder()).redirect(reqwest::redirect::Policy::none()).build()?;
-    let uber = http
-        .get("https://accounts.google.com/OAuthLogin?source=ChromiumBrowser&issueuberauth=1")
-        .bearer_auth(token)
-        .send()
-        .await?
-        .error_for_status()
-        .context("Google refused the account's token")?
-        .text()
-        .await?;
-    let mut url = url::Url::parse_with_params(
-        "https://accounts.google.com/MergeSession",
-        &[("source", "ChromiumBrowser"), ("continue", "https://music.youtube.com/"), ("uberauth", uber.trim())],
-    )?;
-    // (domain, name, value): each request gets only its own site's cookies.
-    let mut jar: Vec<(String, String, String)> = Vec::new();
-    for _ in 0..12 {
-        let host = url.host_str().unwrap_or_default().to_owned();
-        let sent: Vec<(String, String)> = jar.iter().filter(|(d, _, _)| belongs(&host, d)).map(|(_, n, v)| (n.clone(), v.clone())).collect();
-        let mut request = http.get(url.clone());
-        if !sent.is_empty() {
-            request = request.header(header::COOKIE, header(&sent));
-        }
-        let response = request.send().await?;
-        for line in response.headers().get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()) {
-            let mut parts = line.split(';');
-            let Some((name, value)) = parts.next().and_then(|p| p.split_once('=')) else { continue };
-            let domain = parts
-                .filter_map(|p| p.trim().split_once('='))
-                .find(|(k, _)| k.eq_ignore_ascii_case("domain"))
-                .map_or_else(|| host.clone(), |(_, d)| d.trim_start_matches('.').to_ascii_lowercase());
-            jar.retain(|(d, n, _)| *d != domain || n != name.trim());
-            jar.push((domain, name.trim().to_owned(), value.trim().to_owned()));
-        }
-        let Some(next) = response.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()) else { break };
-        url = url.join(next)?;
-        anyhow::ensure!(url.scheme() == "https", "Google redirected away from https");
-    }
-    let youtube: Vec<(String, String)> = jar.into_iter().filter(|(d, _, _)| belongs("music.youtube.com", d)).map(|(_, n, v)| (n, v)).collect();
-    anyhow::ensure!(youtube.iter().any(|(n, _)| n == "SAPISID"), "Google gave no youtube.com session for this account");
-    Ok(header(&youtube))
 }
 
 #[cfg(test)]

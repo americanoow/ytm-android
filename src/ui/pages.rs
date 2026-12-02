@@ -1692,7 +1692,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         ui.add_space(10.0);
         widgets::note(ui, crate::tr!("nav-library-sign-in"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
         ui.add_space(12.0);
-        if pill(ui, crate::tr!("settings-sign-in-with-google"), Some(icon::CIRCLE_USER), true).clicked() {
+        if pill(ui, sign_in_label(), Some(icon::CIRCLE_USER), true).clicked() {
             app.start_sign_in(ui.ctx());
         }
         return;
@@ -2517,7 +2517,7 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
                 if busy {
                     widgets::loader(ui);
                 } else {
-                    sign_in = pill(ui, tr!("settings-sign-in-with-google"), Some(icon::CIRCLE_USER), true).clicked();
+                    sign_in = pill(ui, sign_in_label(), Some(icon::CIRCLE_USER), true).clicked();
                 }
             });
         }
@@ -3906,6 +3906,12 @@ fn settings_shortcuts(ui: &mut Ui) {
             }
         }
     });
+}
+
+/// What the sign-in button says. Android has no Google window to open: it asks for a
+/// browser's cookies.
+fn sign_in_label() -> &'static str {
+    if cfg!(target_os = "android") { tr!("nav-sign-in") } else { tr!("settings-sign-in-with-google") }
 }
 
 /// Settings › About.

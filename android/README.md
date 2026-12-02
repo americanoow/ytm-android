@@ -46,5 +46,5 @@ from a signed-in desktop browser (developer tools, Network tab), or a `cookies.t
 export. They are as good as the password: don't send them through anything you don't
 trust. They are kept in the app's private folder.
 
-**Use a microG account** is experimental. It asks the phone's account service for a token
-under the app's own name, which the service or Google may well refuse.
+There is no sign-in with a Google account of the phone: Google refuses an app that isn't
+registered for it.

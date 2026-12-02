@@ -20,8 +20,8 @@ bloco: do mais útil para o menos.
 
 | Item | Hoje | Caminho sugerido |
 | --- | --- | --- |
-| Login | Colar cookies; conta do aparelho/microG experimental | Página de login em uma `WebView` Android e leitura dos cookies com `CookieManager`. O Google pode recusar WebViews |
-| microG | Pede o token com a identidade do próprio app, que pode ser recusado. **Não** imita a assinatura do YouTube Music | Só com um caminho que o Google ou o microG aceitem para este app |
+| Login | Colar cookies de um navegador | Página de login em uma `WebView` Android e leitura dos cookies com `CookieManager`. O Google pode recusar WebViews |
+| Conta Google do aparelho | Retirada: o Google recusa um app não registrado (`UNREGISTERED_ON_API_CONSOLE`) | Só com um registro que o Google aceite para este app |
 | Guarda dos cookies | Arquivo na pasta privada do app (`vault.rs`) | Cifrar com uma chave do Android Keystore |
 | Login do Spotify (transferência) | Colar o cookie `sp_dc` | Mesma WebView |
 

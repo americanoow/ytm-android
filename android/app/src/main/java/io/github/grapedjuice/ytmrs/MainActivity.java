@@ -70,12 +70,6 @@ public class MainActivity extends NativeActivity {
         super.onDestroy();
     }
 
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        SignIn.result(this, request, result, data);
-    }
-
     // Called from Rust, on its own threads.
 
     public void showKeyboard(boolean show) {
@@ -98,8 +92,8 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> PlaybackService.state(this, state, positionMs));
     }
 
-    public void signIn(String title, String microg, String paste, String hint, String confirm, String cancel) {
-        runOnUiThread(() -> SignIn.ask(this, title, microg, paste, hint, confirm, cancel));
+    public void signIn(String title, String paste, String hint, String confirm, String cancel) {
+        runOnUiThread(() -> SignIn.ask(this, title, paste, hint, confirm, cancel));
     }
 
     /**
