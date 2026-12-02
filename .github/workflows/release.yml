@@ -20,10 +20,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  schedule:
-    # Off the hour: GitHub delays or drops scheduled runs near it.
-    - cron: "47 23 * * *"
-      timezone: "America/Chicago"
+  # No schedule in this copy: nightlies would publish releases on its own and spend its
+  # Actions minutes. Run this workflow by hand for one.
   workflow_dispatch:
     inputs:
       nightly:
