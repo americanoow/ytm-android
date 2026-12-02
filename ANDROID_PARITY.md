@@ -1,0 +1,68 @@
+# Android: o que falta para a paridade máxima
+
+A primeira versão Android é o núcleo: interface, login, busca, biblioteca, reprodução
+(também com a tela apagada) e notificação de mídia. Esta é a lista do que o desktop tem
+e o Android ainda não, com um caminho sugerido para cada item. Ordem dentro de cada
+bloco: do mais útil para o menos.
+
+## Uso no celular
+
+| Item | Hoje | Caminho sugerido |
+| --- | --- | --- |
+| Layout para tela estreita | A interface é a do desktop, pensada para 760×480 ou mais | Um modo "celular" em `src/ui/shell.rs`: barra lateral vira navegação inferior, player em tela cheia ao tocar na barra, listas com menos colunas |
+| Toque | Toque funciona como mouse; menus de clique direito não têm equivalente | Toque longo abre o menu de contexto; alvos maiores; gestos de arrastar na barra do player (`ui/bar_swipe.rs`) |
+| Teclado virtual | Texto simples via uma `View` própria (`MainActivity.KeyboardView`) | Copiar, colar, seleção e composição completa: migrar para GameActivity + GameTextInput |
+| Botão voltar | Vira Esc; duas vezes sai | Uma pilha de navegação que o voltar percorre, com o gesto preditivo |
+| Área de transferência e links | Verificar no aparelho; links podem não abrir | Abrir URLs com `Intent.ACTION_VIEW` via JNI |
+| Leitor de tela | Desligado (`accesskit` exige GameActivity) | Vem junto com a migração para GameActivity |
+
+## Conta
+
+| Item | Hoje | Caminho sugerido |
+| --- | --- | --- |
+| Login | Colar cookies; conta do aparelho/microG experimental | Página de login em uma `WebView` Android e leitura dos cookies com `CookieManager`. O Google pode recusar WebViews |
+| microG | Pede o token com a identidade do próprio app, que pode ser recusado. **Não** imita a assinatura do YouTube Music | Só com um caminho que o Google ou o microG aceitem para este app |
+| Guarda dos cookies | Arquivo na pasta privada do app (`vault.rs`) | Cifrar com uma chave do Android Keystore |
+| Login do Spotify (transferência) | Colar o cookie `sp_dc` | Mesma WebView |
+
+## Reprodução
+
+| Item | Hoje | Caminho sugerido |
+| --- | --- | --- |
+| Segundo plano | Serviço em primeiro plano; a lógica roda sem janela (patch em `vendor/eframe`) | Mover a fila para fora da interface, para não depender do laço do eframe. Testar com a economia de bateria da Samsung |
+| Fallback do yt-dlp | Não existe no Android (nem o Node baixado por `node.rs`) | Embutir yt-dlp via Chaquopy, ou depender só dos clientes InnerTube + QuickJS |
+| Verificação das letras (Turnstile) | Indisponível; essa fonte de letras falha | A mesma WebView do login |
+| Saída de áudio | A do sistema | `MediaRouter` para escolher a saída |
+| Equalizador do sistema | Só o equalizador do app | Anunciar a sessão de áudio (`ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION`) para o SoundAlive |
+| Vídeos | Decodificados na CPU (openh264) | `MediaCodec`, que gasta bem menos bateria |
+| Sem rede no Wi-Fi com a tela apagada | A verificar | `WifiLock` ou migrar o player para Media3 |
+
+## Integrações
+
+| Item | Hoje | Caminho sugerido |
+| --- | --- | --- |
+| Chromecast | `Channel::open` falha no Android | Usar rustls aceitando o certificado do aparelho, ou o Cast SDK; a busca mDNS precisa de `MulticastLock` |
+| AirPlay | Compila, não testado | `MulticastLock` para a descoberta |
+| Android Auto, widget | Não há | `MediaBrowserService` (ou Media3 `MediaLibraryService`) e um `AppWidgetProvider` |
+| Reconhecer música | Não grava no Android | `AudioPlaybackCapture` (com permissão do usuário) ou microfone |
+| Last.fm, ListenBrainz, Jam | Compilam, não testados | Testar; Jam precisa de um filtro de intent para `ytm-rs://` |
+| Discord | Não há IPC no Android | Sem equivalente |
+| Notificação "tocando agora" opcional, atalhos globais, bandeja, iniciar com o sistema | Os ajustes ainda aparecem, sem efeito | Esconder em `ui/integrations.rs` e `ui/hotkeys.rs`; botões de fone já funcionam pela `MediaSession` |
+
+## Arquivos
+
+| Item | Hoje | Caminho sugerido |
+| --- | --- | --- |
+| Downloads | Na pasta privada do app; somem ao desinstalar | `MediaStore` (pasta Música) |
+| Escolher pasta, enviar músicas, capa de playlist | Avisam que não há seletor de arquivos | Storage Access Framework (`ACTION_OPEN_DOCUMENT`) |
+| Temas e fontes importados | Sem seletor | O mesmo SAF |
+
+## Distribuição
+
+| Item | Hoje | Caminho sugerido |
+| --- | --- | --- |
+| Atualizações | Manuais (APK) | Verificar os releases do GitHub e abrir o instalador, ou F-Droid/Obtainium |
+| Assinatura | Chave de depuração, salvo secrets no CI | Gerar uma chave própria e cadastrar os secrets descritos em `.github/workflows/android.yml` |
+| Ícone | O PNG do desktop | Ícone adaptativo e monocromático |
+| ABIs | arm64-v8a (e x86_64 para emulador) | armeabi-v7a só se houver aparelho antigo |
+| Tradução | Textos `android-*` só em `en-US` | Traduzir em `locales/pt-BR/window.ftl` e demais |

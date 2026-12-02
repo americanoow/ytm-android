@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The app's own version, from Cargo.toml.
+def cargoVersion = (file('../../Cargo.toml').text =~ /(?m)^version = "([^"]+)"/)[0][1]
+def parts = cargoVersion.tokenize('.-').take(3)*.toInteger()
+
+android {
+    namespace 'io.github.grapedjuice.ytmrs'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'io.github.grapedjuice.ytmrs'
+        minSdk 30
+        targetSdk 37
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionName cargoVersion
+    }
+
+    signingConfigs {
+        // A release key from the environment (CI secrets).
+        if (System.getenv('ANDROID_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('ANDROID_KEYSTORE'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Without a release key, the debug one, so the APK installs all the same.
+            signingConfig System.getenv('ANDROID_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Already stripped by Cargo's release profile.
+            keepDebugSymbols += '**/*.so'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
