@@ -4,13 +4,14 @@
 
 mod miniplayer;
 mod nav;
+pub(super) mod player;
 pub(super) mod sheet;
 mod topbar;
 
 use egui::{Color32, Rect, Response, Sense, Ui, Vec2};
 
 use super::form::{self, FormFactor};
-use super::{App, Page, pages, shell};
+use super::{App, NpTab, Page, pages, shell};
 use crate::theme;
 
 /// What the phone's layout remembers from frame to frame.
@@ -23,6 +24,12 @@ pub(super) struct Mobile {
     keyboard: bool,
     /// The app's own volume has been brought up to full.
     full_volume: bool,
+    /// Now playing was up last frame.
+    np_was_open: bool,
+    /// Now playing's sheet has been dragged up to nearly the whole screen.
+    sheet_tall: bool,
+    /// The panel the sheet showed last, still on it while it slides away.
+    last_panel: NpTab,
 }
 
 /// The keyboard takes at least this share of the screen's height; the system's own bar
@@ -42,10 +49,11 @@ impl Mobile {
 }
 
 /// How tall the bars along the bottom are: the mini player while there's a song, and the
-/// bottom bar except under now playing and the keyboard.
+/// bottom bar; neither under now playing, which has the whole screen, and no bottom bar
+/// over the keyboard.
 pub(super) fn bars_height(app: &App) -> f32 {
     let Some(m) = form::metrics_of(FormFactor::Phone) else { return 0.0 };
-    let mini = if app.current().is_some() { m.mini_player } else { 0.0 };
+    let mini = if app.current().is_some() && !app.np_open { m.mini_player } else { 0.0 };
     let nav = if nav_shown(app) { m.bottom_bar } else { 0.0 };
     mini + nav
 }
@@ -88,6 +96,11 @@ pub(super) fn shell(app: &mut App, ui: &mut Ui, over_np: Option<egui::LayerId>, 
     if !std::mem::replace(&mut app.mobile.full_volume, true) && std::env::var_os("YTM_MUTE").is_none() {
         app.audio.set_volume(1.0);
     }
+    // It opens on the cover: the panel the desktop keeps beside it is a sheet here.
+    if app.np_open && !app.mobile.np_was_open {
+        app.np_tab = NpTab::Art;
+    }
+    app.mobile.np_was_open = app.np_open;
     let pages_mode = theme::set_mode(&ctx, bar_light);
     let fill = shell::bar_fill(app.look(), 0.96);
     // The first bottom panel is the lowest.
@@ -99,7 +112,7 @@ pub(super) fn shell(app: &mut App, ui: &mut Ui, over_np: Option<egui::LayerId>, 
             nav::bar(app, ui);
         });
     }
-    if app.current().is_some() {
+    if app.current().is_some() && !app.np_open {
         let frame = egui::Frame::new().fill(fill);
         egui::Panel::bottom("player")
             .resizable(false)
@@ -152,6 +165,11 @@ fn button(ui: &mut Ui, rect: Rect, glyph: char, px: f32, name: &str, color: Colo
     resp
 }
 
+/// The room left and right of what's on a phone's screen.
+fn margin() -> f32 {
+    form::metrics_of(FormFactor::Phone).map_or(16.0, |m| m.margin)
+}
+
 /// The least a button measures each way on a phone.
 fn target() -> Vec2 {
     Vec2::splat(form::metrics_of(FormFactor::Phone).map_or(48.0, |m| m.target))
@@ -162,6 +180,8 @@ fn target() -> Vec2 {
 enum Back {
     /// Escape, for a menu, a dialog or a selection.
     Dismiss,
+    /// Now playing's sheet.
+    CloseSheet,
     /// From a Settings category back to their list.
     SettingsList,
     CloseSearch,
@@ -175,6 +195,7 @@ enum Back {
 #[derive(Default)]
 struct State {
     overlay: bool,
+    sheet: bool,
     settings_page: bool,
     /// Full screen, now playing or Settings is over the page.
     covering: bool,
@@ -185,6 +206,8 @@ struct State {
 fn back_step(s: &State) -> Back {
     if s.overlay {
         Back::Dismiss
+    } else if s.sheet {
+        Back::CloseSheet
     } else if s.settings_page {
         Back::SettingsList
     } else if !s.covering && s.searching {
@@ -216,6 +239,7 @@ pub(super) fn back_key(app: &mut App, ctx: &egui::Context, raw: &mut egui::RawIn
     }
     let state = State {
         overlay: egui::Popup::is_any_open(ctx) || app.dialog.is_some() || app.notes_dialog.is_some() || app.selection.on(&app.page),
+        sheet: app.mobile.form == FormFactor::Phone && app.np_open && !app.fullscreen && !app.settings_open && app.np_tab != NpTab::Art,
         settings_page: app.settings_open && app.settings_page && app.settings_query.is_empty(),
         covering: app.fullscreen || app.np_open || app.settings_open,
         searching: app.mobile.search_over.as_ref() == Some(&app.page),
@@ -223,6 +247,7 @@ pub(super) fn back_key(app: &mut App, ctx: &egui::Context, raw: &mut egui::RawIn
     };
     match back_step(&state) {
         Back::Dismiss => raw.events.extend([true, false].map(|pressed| egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE })),
+        Back::CloseSheet => app.np_tab = NpTab::Art,
         Back::SettingsList => app.settings_page = false,
         Back::CloseSearch => close_search(app),
         Back::Navigate => app.nav_back(ctx),
@@ -240,9 +265,10 @@ mod tests {
 
     #[test]
     fn back_closes_what_is_on_top_first() {
-        let all = State { overlay: true, settings_page: true, covering: true, searching: true, history: true };
+        let all = State { overlay: true, sheet: true, settings_page: true, covering: true, searching: true, history: true };
         assert_eq!(back_step(&all), Back::Dismiss);
-        assert_eq!(back_step(&State { overlay: false, ..all }), Back::SettingsList);
+        assert_eq!(back_step(&State { overlay: false, ..all }), Back::CloseSheet);
+        assert_eq!(back_step(&State { overlay: false, sheet: false, ..all }), Back::SettingsList);
         assert_eq!(back_step(&State { covering: true, searching: true, ..State::default() }), Back::Navigate);
         assert_eq!(back_step(&State { searching: true, history: true, ..State::default() }), Back::CloseSearch);
         assert_eq!(back_step(&State { history: true, ..State::default() }), Back::Navigate);

@@ -86,14 +86,20 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
                 }
             }
             let [pad_x, pad_y] = look.now_playing.fullscreen_padding.filter(|_| app.fullscreen).unwrap_or([32.0, 20.0]);
-            let area = rect.shrink2(vec2(pad_x, pad_y));
-            let behind = behind_panel(app, ui.ctx(), area, now);
+            let phone = super::mobile::sheet::phone(ui.ctx()) && !app.fullscreen;
+            let area = if phone { rect } else { rect.shrink2(vec2(pad_x, pad_y)) };
+            let behind = if phone { None } else { behind_panel(app, ui.ctx(), area, now) };
             backdrop(app, ui, sheet, shown, now, behind);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
-            body(app, &mut child, now);
+            if phone {
+                super::mobile::player::body(app, &mut child, now);
+            } else {
+                body(app, &mut child, now);
+            }
             // A finger swiping down it closes it, as on the bar; not one dragging the
             // lyrics, the seek line or the window. After `body`, so those drags are known.
-            if t >= 1.0 {
+            // On a phone with its sheet up, a swipe down is the sheet's.
+            if t >= 1.0 && !(phone && app.np_tab != NpTab::Art) {
                 super::bar_swipe::swipe(app, ctx, rect, "now-playing", Some(sheet_id));
             }
         });
@@ -1478,7 +1484,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
 }
 
 /// Song or Video, in the middle of the header, as YouTube Music's own apps have it.
-fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
+pub(super) fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
     let look = app.look().now_playing.switch;
     // In the bottom corner, in some themes, rather than in the middle of the header.
     let corner_x = if look.at_right { ui.max_rect().right() - 170.0 } else { ui.max_rect().left() };
@@ -1530,7 +1536,7 @@ fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
 }
 
 /// The video as the whole view, with Up next or Comments beside it when that's open.
-fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::Track) {
+pub(super) fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::Track) {
     let frame = video_frame(app, ui.ctx(), track);
     // Up next, Related or Comments: beside the video, or under it when there's no room.
     let comments = app.np_tab == NpTab::Comments && app.show_comments;
@@ -1638,7 +1644,7 @@ pub(super) fn wake_video_controls(ctx: &egui::Context) {
 }
 
 /// How far into `track` it's playing, a seek being dragged counted, and its length, in seconds.
-fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
+pub(super) fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
     let status = app.audio.status.clone();
     let total = status.duration().map(|d| d.as_secs_f32()).or(track.duration.map(|d| d as f32)).unwrap_or(0.0);
     (app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0)), total)
@@ -1646,7 +1652,7 @@ fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
 
 /// A seek bar on dark, its line through the middle of `hit`, filled in `fill`, thickening
 /// with a knob and the time under the pointer above it while pointed at or dragged.
-fn seek_line(app: &mut App, ui: &mut Ui, hit: Rect, id: egui::Id, (pos, total): (f32, f32), fill: Color32) -> egui::Response {
+pub(super) fn seek_line(app: &mut App, ui: &mut Ui, hit: Rect, id: egui::Id, (pos, total): (f32, f32), fill: Color32) -> egui::Response {
     let line_y = hit.center().y;
     let seek = ui.interact(hit, id, Sense::click_and_drag());
     let seek = if total > 0.0 { seek.on_hover_cursor(egui::CursorIcon::PointingHand) } else { seek };
@@ -2124,7 +2130,7 @@ pub(super) fn video_frame(app: &mut App, ctx: &egui::Context, track: &crate::mod
 
 // ------------------------------------------------------------------ lyrics
 
-fn lyrics_panel(app: &mut App, ui: &mut Ui, rect: Rect, now: f64, centered: bool) {
+pub(super) fn lyrics_panel(app: &mut App, ui: &mut Ui, rect: Rect, now: f64, centered: bool) {
     // Lent out for the frame rather than cloned (the drawing needs `app` mutably).
     let Some((id, set)) = app.lyrics.take() else {
         ui.add_space(rect.height() * 0.35);
@@ -2363,8 +2369,8 @@ fn sync_label(k: SyncKind) -> &'static str {
 /// lyrics showing, the source picker, translation and romanization toggles, and this
 /// song's timing offset among them, so the header stays clean until you want them. A
 /// round button, or one that fits the window buttons' notch (`compact`). Whether it's open.
-fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics: bool, compact: bool) -> bool {
-    let size = if compact { super::titlebar::NOTCH_BUTTON } else { vec2(34.0, 34.0) };
+pub(super) fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics: bool, compact: bool) -> bool {
+    let size = if compact { super::titlebar::NOTCH_BUTTON } else { Vec2::splat(widgets::least_target(ui.ctx()).max(34.0)) };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let resp = named(resp, crate::tr!("ui-options")).on_hover_cursor(egui::CursorIcon::PointingHand);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
@@ -2468,7 +2474,7 @@ fn lyric_options(app: &mut App, ui: &mut Ui) {
     switch_row(ui, crate::tr!("settings-romanization"), &mut app.show_roman);
     // This song's timing for the shown source: ‹ +0.0s ›
     let off = app.lyric_prefs.song_offset(&id, shown);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_px(ui)), Sense::hover());
     ui.painter().text(pos2(row.left() + 12.0, row.center().y), egui::Align2::LEFT_CENTER, crate::tr!("player-timing"), theme::regular(14.0), theme::text());
     let mut sub = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
     sub.spacing_mut().item_spacing.x = 2.0;
@@ -2494,7 +2500,7 @@ fn lyric_options(app: &mut App, ui: &mut Ui) {
 /// `opens`, an arrow, and `contents` beside the menu on hover or click. The value keeps up
 /// to half the row and the label what's left, each cut short (full text on hover) to fit.
 fn submenu_row(ui: &mut Ui, label: &str, value: &str, dot: Option<Color32>, tip: Option<&str>, opens: bool, contents: impl FnOnce(&mut Ui)) {
-    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), if opens { Sense::click() } else { Sense::hover() });
+    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_px(ui)), if opens { Sense::click() } else { Sense::hover() });
     let resp = named(resp, label);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::containers::menu::SubMenu::id_from_widget_id(resp.id));
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), opens && (resp.hovered() || open), 0.12);
@@ -2538,7 +2544,7 @@ pub(super) fn menu_caption(ui: &mut Ui, text: &str) {
 /// A lyrics source on one line: its sync type's dot, name and sync type, with a check
 /// on the one shown.
 fn source_row(ui: &mut Ui, name: &str, sync: SyncKind, current: bool) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_px(ui)), Sense::click());
     let resp = named(resp, &crate::tr!("player-lyrics-source-name", name = name)).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     if h > 0.0 || current {
@@ -2559,9 +2565,14 @@ fn source_row(ui: &mut Ui, name: &str, sync: SyncKind, current: bool) -> bool {
 /// The height of the menu's lyrics rows.
 const ROW: f32 = 32.0;
 
+/// A row of the options menu: as tall as a finger needs on a touch screen.
+fn row_px(ui: &Ui) -> f32 {
+    widgets::least_target(ui.ctx()).max(ROW)
+}
+
 /// A label with an on/off switch; the whole row toggles.
 fn switch_row(ui: &mut Ui, label: &str, on: &mut bool) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_px(ui)), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.clicked() {
         *on = !*on;

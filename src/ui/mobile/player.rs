@@ -1,0 +1,266 @@
+//! Now playing on a phone: the cover, the song, a seek line and big controls in one
+//! column (two on its side), with Up next, Lyrics, Related and Comments in a sheet that
+//! comes up over it. Always dark, as now playing is everywhere.
+
+use egui::{Align2, Color32, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+
+use super::super::widgets::{self, galley, named};
+use super::super::{Action, App, NpTab, Repeat, comments, fmt_end, fmt_time, nowplaying, related, shell};
+use crate::theme::{self, icon};
+
+const HEADER: f32 = 56.0;
+const TITLE: f32 = 56.0;
+const SEEK: f32 = 68.0;
+const CONTROLS: f32 = 88.0;
+const TABS: f32 = 56.0;
+const PLAY: f32 = 72.0;
+const SHEET: Color32 = Color32::from_rgb(26, 26, 30);
+/// The artists, the times and what's switched off.
+const DIM: Color32 = Color32::from_rgb(178, 172, 186);
+
+pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
+    let Some(track) = app.current().cloned() else { return };
+    let area = ui.max_rect();
+    let m = super::margin();
+    let target = super::target();
+    // Its actions (like, download, share…) are for what's heard: a song version standing
+    // in for the music video.
+    let heard = app.playing_track().cloned().unwrap_or_else(|| track.clone());
+    let video = app.shown_video().cloned();
+
+    let header = Rect::from_min_size(area.min, vec2(area.width(), HEADER));
+    let close = Rect::from_min_size(pos2(area.left() + 4.0, header.center().y - target.y / 2.0), target);
+    if super::button(ui, close, icon::CHEVRON_DOWN, 24.0, crate::tr!("ui-close-now-playing"), Color32::WHITE).clicked() {
+        app.np_open = false;
+    }
+    let menu = Rect::from_min_size(pos2(area.right() - 4.0 - target.x, header.center().y - target.y / 2.0), target);
+    let mut menu_ui = ui.new_child(UiBuilder::new().scope_id(egui::Id::unique("np-phone-menu")).max_rect(menu));
+    nowplaying::options_menu(app, &mut menu_ui, &heard, app.np_tab == NpTab::Lyrics && !app.no_lyrics(), false);
+    let songs_only = app.play_songs && !app.show_video && track.stands_for.is_none();
+    if app.look().now_playing.show_video_switch && !app.jam.active() && (track.has_video() || (!songs_only && (app.playing_as().is_some() || app.song_video().is_some()))) {
+        let middle = header.shrink2(vec2(target.x + 8.0, 0.0));
+        let mut switch_ui = ui.new_child(UiBuilder::new().scope_id(egui::Id::unique("np-phone-switch")).max_rect(middle));
+        nowplaying::song_video_switch(app, &mut switch_ui, middle);
+    }
+
+    let under = Rect::from_min_max(pos2(area.left(), header.bottom()), area.max);
+    // On its side the cover goes to the left of everything else.
+    let sideways = under.width() > under.height();
+    let rest = TITLE + SEEK + CONTROLS + TABS;
+    let (art_room, column) = if sideways {
+        let split = under.left() + under.width() * 0.45;
+        (under.with_max_x(split), under.with_min_x(split))
+    } else {
+        let split = (under.bottom() - rest - 8.0).max(under.top() + 120.0);
+        (under.with_max_y(split), under.with_min_y(split))
+    };
+    let side = (art_room.width() - 2.0 * m).min(art_room.height() - 16.0).max(80.0);
+    if let Some(video) = &video {
+        let picture = if sideways { art_room.shrink(8.0) } else { art_room.shrink2(vec2(0.0, 8.0)) };
+        // Its own panel beside the video is the sheet's job here.
+        let tab = std::mem::replace(&mut app.np_tab, NpTab::Art);
+        nowplaying::video_stage(app, ui, picture, video);
+        if app.np_tab == NpTab::Art {
+            app.np_tab = tab;
+        }
+    } else {
+        if app.video.take().is_some() {
+            app.video_frame = None;
+            app.glow = None;
+            app.restore_art();
+        }
+        let art = Rect::from_center_size(art_room.center(), Vec2::splat(side));
+        let radius = theme::card_radius() + 4.0;
+        widgets::soft_shadow(ui, art.translate(vec2(0.0, 12.0)), radius, 32.0, 0.45);
+        widgets::paint_cover(ui, art, &track.thumbs, radius, 1.0);
+    }
+
+    // Centred in the column when it's beside the cover.
+    let top = column.top() + ((column.height() - rest) / 2.0).max(0.0);
+    let row = |y: f32, h: f32| Rect::from_min_size(pos2(column.left() + m, y), vec2(column.width() - 2.0 * m, h));
+    title(app, ui, row(top, TITLE), &track);
+    seek(app, ui, row(top + TITLE, SEEK), &track);
+    controls(app, ui, row(top + TITLE + SEEK, CONTROLS));
+    tabs(app, ui, row(top + TITLE + SEEK + CONTROLS, TABS));
+    sheet(app, ui, area, now);
+}
+
+/// The song and who it's by (a tap there opens the artist), and its heart.
+fn title(app: &mut App, ui: &mut Ui, r: Rect, track: &crate::model::Track) {
+    let target = super::target();
+    let heart = Rect::from_min_size(pos2(r.right() - target.x + 8.0, r.center().y - target.y / 2.0), target);
+    let liked = app.heard_liked();
+    let (name, color) = if liked { (crate::tr!("ui-unlike"), app.accent_color()) } else { (crate::tr!("ui-like-song"), Color32::WHITE) };
+    if super::button(ui, heart, icon::HEART, 24.0, name, color).clicked()
+        && let Some(action) = app.heard_like_action(!liked)
+    {
+        app.actions.push(action);
+    }
+    let room = heart.left() - 8.0 - r.left();
+    widgets::title_at(ui, pos2(r.left(), r.top() + 4.0), &track.title, track.explicit, theme::bold(20.0), Color32::WHITE, room);
+    let line = galley(ui, &track.artist_line(), theme::regular(15.0), DIM, room);
+    ui.painter().galley(pos2(r.left(), r.top() + 32.0), line, DIM);
+    if let Some((id, name)) = track.artists.iter().find_map(|a| a.id.as_ref().map(|id| (id, &a.name))) {
+        let tap = Rect::from_min_max(pos2(r.left(), r.top() + 8.0), pos2(r.left() + room, r.bottom()));
+        if named(ui.interact(tap, ui.scope_id().with("np-phone-artist"), Sense::click()), name).clicked() {
+            app.actions.push(Action::Open(crate::model::Target::Artist(id.clone())));
+        }
+    }
+}
+
+fn seek(app: &mut App, ui: &mut Ui, r: Rect, track: &crate::model::Track) {
+    let (pos, total) = nowplaying::song_times(app, track);
+    let hit = Rect::from_min_size(r.min, vec2(r.width(), super::target().y));
+    nowplaying::seek_line(app, ui, hit, ui.scope_id().with("np-phone-seek"), (pos, total), Color32::WHITE);
+    let y = hit.bottom() + 2.0;
+    widgets::time_at(ui, pos2(r.left(), y), Align2::LEFT_CENTER, &fmt_time(pos as u32), theme::regular(13.0), DIM);
+    widgets::time_at(ui, pos2(r.right(), y), Align2::RIGHT_CENTER, &fmt_end(pos, total, app.time_left), theme::regular(13.0), DIM);
+}
+
+/// Shuffle, previous, play, next and repeat.
+fn controls(app: &mut App, ui: &mut Ui, r: Rect) {
+    let target = super::target();
+    let c = r.center();
+    // As far apart as the width allows, up to a comfortable reach.
+    let step = ((r.width() - target.x) / 2.0).min(144.0);
+    let slot = |dx: f32| Rect::from_center_size(pos2(c.x + dx, c.y), target);
+    let accent = app.accent_color();
+    let on = |on: bool| if on { accent } else { DIM };
+    if super::button(ui, slot(-step), icon::SHUFFLE, 22.0, crate::tr!("ui-shuffle"), on(app.queue.shuffled())).clicked() {
+        app.toggle_shuffle();
+    }
+    if super::button(ui, slot(-step / 2.0 - 8.0), icon::SKIP_BACK, 30.0, crate::tr!("ui-previous"), Color32::WHITE).clicked() {
+        app.prev();
+    }
+    if super::button(ui, slot(step / 2.0 + 8.0), icon::SKIP_FORWARD, 30.0, crate::tr!("ui-next"), Color32::WHITE).clicked() {
+        app.next();
+    }
+    let (glyph, repeating) = match app.queue.repeat {
+        Repeat::Off => (icon::REPEAT, false),
+        Repeat::All => (icon::REPEAT, true),
+        Repeat::One => (icon::REPEAT_1, true),
+    };
+    if super::button(ui, slot(step), glyph, 22.0, crate::tr!("ui-repeat"), on(repeating)).clicked() {
+        app.queue.repeat = app.queue.repeat.next();
+    }
+    let playing = app.playing();
+    let play = Rect::from_center_size(c, Vec2::splat(PLAY));
+    let label = if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") };
+    let resp = named(ui.interact(play, ui.scope_id().with("np-phone-play"), Sense::click()), label);
+    let shrink = if resp.is_pointer_button_down_on() { 0.93 } else { 1.0 };
+    ui.painter().circle_filled(c, PLAY / 2.0 * shrink, Color32::WHITE);
+    widgets::play_pause_glyph(ui, c, 13.0, Color32::from_gray(15), playing || app.buffering);
+    if resp.clicked() {
+        app.toggle();
+    }
+}
+
+/// The panels there are to bring up.
+fn panels(app: &App) -> impl Iterator<Item = (NpTab, &'static str)> {
+    let comments = app.show_comments.then(|| (NpTab::Comments, crate::tr!("player-comments")));
+    [(NpTab::UpNext, crate::tr!("ui-up-next")), (NpTab::Lyrics, crate::tr!("settings-lyrics")), (NpTab::Related, crate::tr!("player-related"))].into_iter().chain(comments)
+}
+
+/// A row of the panels' names, `picked` underlined; the one tapped.
+fn tab_row(app: &App, ui: &mut Ui, r: Rect, salt: &str, picked: NpTab) -> Option<NpTab> {
+    let all: Vec<_> = panels(app).collect();
+    let w = r.width() / all.len() as f32;
+    let mut tapped = None;
+    for (i, (tab, label)) in all.into_iter().enumerate() {
+        let slot = Rect::from_min_size(pos2(r.left() + w * i as f32, r.top()), vec2(w, r.height()));
+        let off = tab == NpTab::Lyrics && app.no_lyrics();
+        let resp = named(ui.interact(slot, ui.scope_id().with((salt, i)), Sense::click()), label);
+        let on = tab == picked;
+        let color = if off { DIM.gamma_multiply(0.45) } else if on { Color32::WHITE } else { DIM };
+        let text = galley(ui, label, theme::semibold(14.0), color, w - 4.0);
+        let at = slot.center() - text.size() / 2.0;
+        if on {
+            ui.painter().hline(egui::Rangef::new(at.x, at.x + text.size().x), at.y + text.size().y + 6.0, egui::Stroke::new(2.0, Color32::WHITE));
+        }
+        ui.painter().galley(at, text, color);
+        if resp.clicked() && !off {
+            tapped = Some(tab);
+        }
+    }
+    tapped
+}
+
+fn tabs(app: &mut App, ui: &mut Ui, r: Rect) {
+    if let Some(tab) = tab_row(app, ui, r, "np-phone-tab", NpTab::Art) {
+        app.np_tab = tab;
+        app.mobile.sheet_tall = false;
+    }
+}
+
+/// The open panel, over the lower part of the player or, dragged up, all but its top. Its
+/// handle drags it taller, back, or away; a tap above it closes it.
+fn sheet(app: &mut App, ui: &mut Ui, area: Rect, now: f64) {
+    let ctx = ui.ctx().clone();
+    let open = app.np_tab != NpTab::Art;
+    if open {
+        app.mobile.last_panel = app.np_tab;
+    }
+    // On its side the screen is too short for half of it to be any use.
+    let tall = app.mobile.sheet_tall || area.width() > area.height();
+    let wanted = if !open { 0.0 } else if tall { area.height() - 12.0 } else { area.height() * 0.6 };
+    let height = ctx.animate_value_with_time(egui::Id::unique("np-phone-sheet"), wanted, 0.22 * theme::speed());
+    if height <= 1.0 {
+        return;
+    }
+    if (height - wanted).abs() > 0.5 {
+        ctx.request_repaint();
+    }
+    let sheet = Rect::from_min_max(pos2(area.left(), area.bottom() - height), area.max);
+    let above = area.with_max_y(sheet.top());
+    ui.painter().rect_filled(above, 0.0, theme::shade(0.5 * (height / (area.height() * 0.6)).min(1.0)));
+    let id = ui.scope_id().with("np-sheet");
+    if ui.interact(above, id.with("above"), Sense::click_and_drag()).clicked() {
+        app.np_tab = NpTab::Art;
+    }
+    ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 18, ne: 18, sw: 0, se: 0 }, SHEET);
+    // Swallows what lands between its widgets, which would reach the player under it.
+    ui.interact(sheet, id.with("back"), Sense::click_and_drag());
+
+    let handle = Rect::from_min_size(sheet.min, vec2(sheet.width(), 24.0));
+    ui.painter().rect_filled(Rect::from_center_size(handle.center(), vec2(40.0, 4.0)), 2.0, DIM.gamma_multiply(0.6));
+    let drag = named(ui.interact(handle.translate(vec2(0.0, -6.0)).expand2(vec2(0.0, 12.0)), id.with("handle"), Sense::click_and_drag()), crate::tr!("ui-now-playing"));
+    if drag.clicked() {
+        app.mobile.sheet_tall = !app.mobile.sheet_tall;
+    }
+    // Added up here: the whole way isn't told any more on the frame the finger lifts.
+    let way = id.with("way");
+    if drag.drag_started() {
+        ctx.data_mut(|d| d.insert_temp(way, 0.0_f32));
+    }
+    if drag.dragged() {
+        let step = if drag.drag_started() { drag.total_drag_delta().unwrap_or_default().y } else { drag.drag_delta().y };
+        ctx.data_mut(|d| *d.get_temp_mut_or_default::<f32>(way) += step);
+    }
+    if drag.drag_stopped() {
+        let moved = ctx.data(|d| d.get_temp::<f32>(way)).unwrap_or_default();
+        if moved < -30.0 {
+            app.mobile.sheet_tall = true;
+        } else if moved > 30.0 && app.mobile.sheet_tall {
+            app.mobile.sheet_tall = false;
+        } else if moved > 30.0 {
+            app.np_tab = NpTab::Art;
+        }
+    }
+    let showing = if open { app.np_tab } else { app.mobile.last_panel };
+    let names = Rect::from_min_size(pos2(sheet.left(), handle.bottom()), vec2(sheet.width(), super::target().y));
+    if let Some(tab) = tab_row(app, ui, names, "np-sheet-tab", showing).filter(|_| open) {
+        app.np_tab = tab;
+    }
+    let inner = Rect::from_min_max(pos2(sheet.left() + super::margin(), names.bottom() + 8.0), pos2(sheet.right() - super::margin(), sheet.bottom()));
+    if inner.height() < 40.0 {
+        return;
+    }
+    let mut child = ui.new_child(UiBuilder::new().scope_id(egui::Id::unique(("np-sheet-body", showing as u8))).max_rect(inner));
+    child.set_clip_rect(inner.intersect(ui.clip_rect()));
+    match showing {
+        NpTab::Lyrics => nowplaying::lyrics_panel(app, &mut child, inner, now, true),
+        NpTab::Related => related::panel(app, &mut child, now),
+        NpTab::Comments => comments::panel(app, &mut child),
+        _ => shell::queue_list(app, &mut child, "np-phone"),
+    }
+}

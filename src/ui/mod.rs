@@ -134,8 +134,9 @@ impl LibTab {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub enum NpTab {
+    #[default]
     Lyrics,
     UpNext,
     Related,

@@ -1,5 +1,5 @@
 //! The mini player over the bottom bar: the song, play and next, and a line of its progress.
-//! A tap or a swipe up opens now playing; while that's up it's the transport under it.
+//! A tap or a swipe up opens now playing.
 
 use egui::{Rect, Sense, Ui, pos2, vec2};
 
@@ -13,7 +13,7 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
     // Registered first, so the buttons keep their own taps.
     let open = named(ui.interact(full, ui.scope_id().with("mini-open"), Sense::click()), crate::tr!("ui-now-playing"));
     if open.clicked() {
-        app.actions.push(Action::OpenNowPlaying(!app.np_open));
+        app.actions.push(Action::OpenNowPlaying(true));
     }
     super::super::bar_swipe::swipe(app, ui.ctx(), full, "mini", None);
 
@@ -48,14 +48,6 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
     if resp.clicked() {
         app.toggle();
     }
-    // Under now playing, which has no transport of its own on a phone yet.
-    if app.np_open {
-        right -= size.x;
-        if super::button(ui, slot(right), icon::SKIP_BACK, 22.0, crate::tr!("ui-previous"), theme::text()).clicked() {
-            app.prev();
-        }
-    }
-
     let x = art.right() + 12.0;
     let room = right - 8.0 - x;
     let title = galley(ui, &track.title, theme::semibold(15.0), theme::text(), room);
