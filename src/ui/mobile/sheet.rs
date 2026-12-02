@@ -1,0 +1,45 @@
+//! On a phone, menus come up from the bottom edge, the page dimmed behind them.
+
+use egui::{Popup, PopupAnchor, RectAlign, Sense, pos2};
+
+use super::super::form::{self, FormFactor};
+use crate::theme;
+
+/// Room left between a sheet and the screen's edges.
+pub const MARGIN: f32 = 8.0;
+
+pub fn phone(ctx: &egui::Context) -> bool {
+    form::current(ctx) == FormFactor::Phone
+}
+
+/// `popup` as a sheet along the bottom of a phone's screen; anywhere else, as it was.
+pub fn place<'a>(popup: Popup<'a>, ctx: &egui::Context) -> Popup<'a> {
+    if !phone(ctx) {
+        return popup;
+    }
+    let screen = ctx.content_rect();
+    popup.anchor(PopupAnchor::Position(pos2(screen.center().x, screen.bottom() - MARGIN))).align(RectAlign::TOP).align_alternatives(&[]).gap(0.0)
+}
+
+/// The dimmed page behind an open sheet. It takes the tap that closes the sheet, which
+/// would otherwise also press whatever lay under the finger.
+pub fn scrim(ctx: &egui::Context) {
+    if !phone(ctx) {
+        return;
+    }
+    let screen = ctx.viewport_rect();
+    let area = egui::Area::new(egui::Id::unique("sheet-scrim")).order(egui::Order::Middle).fixed_pos(screen.min).constrain(false).show(ctx, |ui| {
+        ui.allocate_rect(screen, Sense::click_and_drag());
+        ui.painter().rect_filled(screen, 0.0, theme::shade(0.45));
+    });
+    ctx.move_to_top(area.response.layer_id);
+}
+
+/// A menu's contents, scrolling where a phone's screen is too short for them (on its side).
+pub fn scrolling<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    if !phone(ui.ctx()) {
+        return contents(ui);
+    }
+    let room = ui.ctx().content_rect().height() - 6.0 * MARGIN;
+    egui::ScrollArea::vertical().max_height(room).show(ui, contents).inner
+}

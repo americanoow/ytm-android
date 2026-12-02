@@ -1,9 +1,10 @@
-//! The phone's layout: a top bar, the page, the mini player and the bottom bar, and what
-//! the system's back does there. The pages are the desktop's own; see `form` for when
+//! The phone's layout: a top bar, the page, the mini player and the bottom bar, its menus
+//! as sheets, and what the system's back does there. The pages are the desktop's own; see `form` for when
 //! this is drawn.
 
 mod miniplayer;
 mod nav;
+pub(super) mod sheet;
 mod topbar;
 
 use egui::{Color32, Rect, Response, Sense, Ui, Vec2};

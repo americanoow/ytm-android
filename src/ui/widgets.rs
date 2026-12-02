@@ -15,6 +15,17 @@ pub fn pointer_on(resp: &Response) -> bool {
     resp.contains_pointer() && resp.ctx.input(|i| i.pointer.latest_pos()).and_then(|p| resp.ctx.layer_id_at(p)).is_none_or(|l| l == resp.layer_id)
 }
 
+/// The least a button measures each way on a touch screen; 0 on a desktop, whose own
+/// sizes it doesn't raise.
+pub fn least_target(ctx: &egui::Context) -> f32 {
+    super::form::metrics(ctx).map_or(0.0, |m| m.target)
+}
+
+/// `rect`, grown about its middle to a finger's size on a touch screen.
+pub fn finger_rect(ctx: &egui::Context, rect: Rect) -> Rect {
+    Rect::from_center_size(rect.center(), rect.size().max(Vec2::splat(least_target(ctx))))
+}
+
 pub fn named(resp: Response, name: &str) -> Response {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     super::form::check_target(&resp, name);
@@ -504,7 +515,7 @@ pub fn icon_button(ui: &mut Ui, glyph: char, size: f32, name: &str, active: bool
 
 /// `icon_button` that grows and turns on hover: `[scale, degrees]`.
 pub fn icon_button_turning(ui: &mut Ui, glyph: char, size: f32, name: &str, active: bool, hover: Option<[f32; 2]>) -> Response {
-    let d = size + 16.0;
+    let d = (size + 16.0).max(least_target(ui.ctx()));
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
     let resp = named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
@@ -560,8 +571,9 @@ fn pill_button(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool, lab
     // Laid out once; the colour is given when it's painted.
     let text = galley(ui, label, theme::semibold(14.0), Color32::PLACEHOLDER, f32::INFINITY);
     let icon_w = if glyph.is_some() { 24.0 } else { 0.0 };
-    let width = if labelled { text.size().x + icon_w + 36.0 } else { 38.0 };
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click());
+    let tall = least_target(ui.ctx()).max(38.0);
+    let width = if labelled { text.size().x + icon_w + 36.0 } else { tall };
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, tall), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let gesture = unlike.map(|target| super::ratings::like_gesture(ui, &resp, target, true, None));
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
@@ -574,7 +586,7 @@ fn pill_button(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool, lab
     } else {
         (theme::glass(c.button_fill + c.button_hover * h), theme::text())
     };
-    let r = rect.shrink(if resp.is_pointer_button_down_on() { (1.0 - c.press_scale) * 10.0 } else { 0.0 });
+    let r = rect.shrink2(vec2(0.0, (tall - 38.0) / 2.0)).shrink(if resp.is_pointer_button_down_on() { (1.0 - c.press_scale) * 10.0 } else { 0.0 });
     if let Some([y, blur, a]) = c.shadow {
         soft_shadow(ui, r.translate(vec2(0.0, y)), 19.0, blur, a);
     }
@@ -608,7 +620,7 @@ fn pill_button(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool, lab
 
 /// A round button the height of a [`pill`], for a menu of what doesn't need a button of its own.
 pub fn more_pill(ui: &mut Ui, name: &str) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(least_target(ui.ctx()).max(38.0)), Sense::click());
     let resp = named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.15);
@@ -627,7 +639,9 @@ pub fn chip_at_least(ui: &mut Ui, label: &str, selected: bool, width: f32) -> Re
     let chips = &crate::preset::active().app.chip_look;
     let weight = if selected { chips.selected_weight.unwrap_or(chips.weight) } else { chips.weight };
     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::weighted(weight, 13.5), Color32::PLACEHOLDER);
-    let (rect, resp) = ui.allocate_exact_size(vec2((text.size().x + 28.0).max(width), chips.height), Sense::click());
+    let least = least_target(ui.ctx());
+    let (hit, resp) = ui.allocate_exact_size(vec2((text.size().x + 28.0).max(width).max(least), chips.height.max(least)), Sense::click());
+    let rect = Rect::from_center_size(hit.center(), vec2(hit.width(), chips.height));
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
@@ -682,7 +696,9 @@ pub fn chip_at_least(ui: &mut Ui, label: &str, selected: bool, width: f32) -> Re
 pub fn default_chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let look = crate::preset::get(crate::preset::DEFAULT_ID);
     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
-    let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
+    let least = least_target(ui.ctx());
+    let (hit, resp) = ui.allocate_exact_size(vec2((text.size().x + 28.0).max(least), least.max(34.0)), Sense::click());
+    let rect = Rect::from_center_size(hit.center(), vec2(hit.width(), 34.0));
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
@@ -887,10 +903,13 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     // and shows pause.
     let active = active_state(ui, &c.target);
     let h = if active.is_some() { 1.0 } else { h };
+    // With no hover to bring it up, a touch screen keeps an album's or playlist's play
+    // button where it can be seen.
+    let h = if least_target(ui.ctx()) > 0.0 && matches!(c.target, Target::Album(_) | Target::Playlist(_)) { 1.0 } else { h };
     let mut play_hit = false;
     if h > 0.01 {
         let center = if cl.play_center { img.center() } else { img.right_bottom() + vec2(-30.0, -30.0 + 8.0 * (1.0 - h)) };
-        let prect = Rect::from_center_size(center, Vec2::splat(cl.play_px.max(32.0)));
+        let prect = Rect::from_center_size(center, Vec2::splat(cl.play_px.max(32.0).max(least_target(ui.ctx()))));
         let p = ui.interact(prect, resp.id.with("play"), Sense::click());
         let playing = active == Some(true);
         let label = if playing { crate::tr!("player-pause-item", title = c.title.as_str()) } else { crate::tr!("player-play-item", title = c.title.as_str()) };
@@ -925,9 +944,10 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     if mark_w > 0.0 {
         download_mark(ui, rect.left(), sub_y + 8.0, 1.0);
     }
-    linked_text(ui, pos2(rect.left() + mark_w, sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::with_alpha(theme::text_dim(), cl.subtitle_alpha), width - 36.0 - mark_w, acts);
+    let links: &[crate::model::Link] = if super::mobile::sheet::phone(ui.ctx()) { &[] } else { &c.links };
+    linked_text(ui, pos2(rect.left() + mark_w, sub_y), &c.subtitle, links, theme::regular(13.0), theme::with_alpha(theme::text_dim(), cl.subtitle_alpha), width - least_target(ui.ctx()).max(36.0) - mark_w, acts);
     // On the subtitle line, whose width leaves room for it, so a two-line title never sits under it.
-    let more_rect = Rect::from_center_size(pos2(rect.right() - 16.0, sub_y + 8.0), Vec2::splat(30.0));
+    let more_rect = Rect::from_center_size(pos2(rect.right() - (least_target(ui.ctx()) / 2.0).max(16.0), sub_y + 8.0), Vec2::splat(30.0));
     let more = more_button(ui, more_rect, resp.id.with("more"), crate::tr!("ui-options"));
     let behavior = if matches!(c.target, Target::Song(_)) { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
     menu_popup(&more).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
@@ -1050,6 +1070,7 @@ pub fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, pin: Option<bool>,
 }
 
 pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
+    let rect = finger_rect(ui.ctx(), rect);
     let response = named(ui.interact(rect, id, Sense::click()), label)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
@@ -1075,6 +1096,7 @@ fn popup_extras(ctx: &egui::Context, id: egui::Id) {
         ctx.data_mut(|d| d.remove::<f64>(opened));
         return;
     }
+    super::mobile::sheet::scrim(ctx);
     let look = &crate::preset::active().app;
     let now = ctx.input(|i| i.time);
     let since = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(opened, || now));
@@ -1126,6 +1148,10 @@ pub fn modal_extras(ctx: &egui::Context, id: egui::Id) {
 
 /// A button's menu, in the theme's look.
 pub fn menu_popup<'a>(resp: &Response) -> egui::Popup<'a> {
+    super::mobile::sheet::place(dropdown(resp), &resp.ctx)
+}
+
+fn dropdown<'a>(resp: &Response) -> egui::Popup<'a> {
     popup_extras(&resp.ctx, egui::Popup::default_response_id(resp));
     egui::Popup::menu(resp).frame(theme::menu_frame(&resp.ctx.global_style()))
 }
@@ -1134,7 +1160,7 @@ pub fn menu_popup<'a>(resp: &Response) -> egui::Popup<'a> {
 /// buttons and links inside it, which take the click themselves. Any other click on
 /// it closes the menu.
 pub fn right_click_menu<'a>(resp: &Response) -> egui::Popup<'a> {
-    menu_popup(resp)
+    let menu = dropdown(resp)
         .open_memory(if resp.container_secondary_clicked() {
             Some(egui::SetOpenCommand::Bool(true))
         } else if resp.container_clicked() {
@@ -1142,18 +1168,21 @@ pub fn right_click_menu<'a>(resp: &Response) -> egui::Popup<'a> {
         } else {
             None
         })
-        .at_pointer_fixed()
+        .at_pointer_fixed();
+    super::mobile::sheet::place(menu, &resp.ctx)
 }
 
 /// A right-click menu, in the theme's look.
 pub fn context_popup<'a>(resp: &Response) -> egui::Popup<'a> {
     popup_extras(&resp.ctx, egui::Popup::default_response_id(resp));
-    egui::Popup::context_menu(resp).frame(theme::menu_frame(&resp.ctx.global_style()))
+    super::mobile::sheet::place(egui::Popup::context_menu(resp).frame(theme::menu_frame(&resp.ctx.global_style())), &resp.ctx)
 }
 
 /// Sets up a menu or dropdown: `width` wide, with a small gap between rows so two
 /// highlights (picked and hovered) never run together.
 pub fn menu_body(ui: &mut Ui, width: f32) {
+    // A phone's sheet is as wide as the screen leaves it.
+    let width = if super::mobile::sheet::phone(ui.ctx()) { ui.ctx().content_rect().width() - 4.0 * super::mobile::sheet::MARGIN } else { width };
     ui.set_width(width);
     ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
 }
@@ -1179,7 +1208,7 @@ pub fn menu_choice(ui: &mut Ui, label: &str, on: bool) -> bool {
 /// A menu row; without a glyph, an arrow in its place when `arrow`, else nothing.
 fn menu_row(ui: &mut Ui, glyph: Option<char>, label: &str, arrow: bool, unlike: Option<&Track>) -> bool {
     let m = crate::preset::active().app.menu_look;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), m.row_px.max(26.0)), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), m.row_px.max(26.0).max(least_target(ui.ctx()))), Sense::click());
     let response = named(response, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() {
         ui.painter().rect_filled(rect, m.row_radius, theme::glass(m.hover));
@@ -1217,7 +1246,7 @@ fn menu_row(ui: &mut Ui, glyph: Option<char>, label: &str, arrow: bool, unlike: 
 /// `remove`: the song's row in the open playlist, when it's yours and the song can come out.
 pub fn song_menu(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, remove: Option<usize>, acts: &mut Vec<Action>) {
     menu_body(ui, crate::preset::active().app.menu_look.min_px);
-    song_actions(ui, t, album, liked, remove, acts);
+    super::mobile::sheet::scrolling(ui, |ui| song_actions(ui, t, album, liked, remove, acts));
 }
 
 /// The song menu's items, for menus that add their own (now playing's options).
@@ -1264,7 +1293,7 @@ pub fn song_action_icons(ui: &mut Ui, t: &Track, liked: bool, acts: &mut Vec<Act
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         let cell = |ui: &mut Ui, label: &str| {
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(w, least_target(ui.ctx()).max(36.0)), Sense::click());
             let resp = named(resp, label).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
             let m = crate::preset::active().app.menu_look;
             if resp.hovered() {
@@ -1539,7 +1568,7 @@ pub struct RowOpts {
 
 /// A song row's height with the space to the next.
 pub fn row_height(ui: &Ui) -> f32 {
-    crate::preset::active().app.row_look.height + ui.spacing().item_spacing.y
+    super::form::metrics(ui.ctx()).map_or(crate::preset::active().app.row_look.height, |m| m.row_height) + ui.spacing().item_spacing.y
 }
 
 /// A long list of song rows: only the ones on screen are built; the rest is empty space
@@ -1583,6 +1612,19 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         }
         None => &crate::preset::active().app.row_look,
     };
+    // On a touch screen the sizes are the finger's, whatever the theme's; nothing waits
+    // for a hover.
+    let touch = super::form::metrics(ui.ctx());
+    let phone = super::mobile::sheet::phone(ui.ctx());
+    let sized;
+    let rl = match touch {
+        Some(m) => {
+            sized = crate::preset::RowLook { height: m.row_height, thumb_px: m.row_thumb, hover_menu: false, hover_scale: 1.0, hover_lift: 0.0, ..rl.clone() };
+            &sized
+        }
+        None => rl,
+    };
+    let least = least_target(ui.ctx());
     let (rect, base) = ui.allocate_exact_size(vec2(ui.available_width(), rl.height), Sense::hover());
     if !ui.is_rect_visible(rect) {
         return base;
@@ -1593,11 +1635,24 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     let (rating, show_rating, dimmed) = super::ratings::row(ui, t, o.liked, hovered && like_on_hover);
     let rating = rating.filter(|r| show_rating && (*r != SongRating::Indifferent || like_on_hover));
     let opacity = if dimmed { 0.58 } else { 1.0 };
-    let dur_w = 52.0;
-    let rating_w = if show_rating { 28.0 } else { 0.0 };
+    // A phone has the time under the title, and the room at the end for the queue's ×.
+    let dur_w = match (phone, o.queue_remove) {
+        (true, None) => 0.0,
+        (true, Some(_)) => least,
+        _ => 52.0,
+    };
+    // A finger can't hover to bring the empty heart out: only a rating shows.
+    let rating = rating.filter(|r| touch.is_none() || *r != SongRating::Indifferent);
+    let rating_w = match touch {
+        Some(_) if rating.is_some() => least,
+        Some(_) => 0.0,
+        None if show_rating => 28.0,
+        None => 0.0,
+    };
     // Picking: the cover (left 54 px) plays, the rest of the row picks.
     let hit_left = if o.pick && o.number.is_none() { rect.left() + 54.0 } else { rect.left() };
-    let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - 42.0, rect.bottom()));
+    let more_w = least.max(42.0);
+    let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - more_w, rect.bottom()));
     let resp = named(ui.interact(hit_rect, base.id.with("play"), Sense::click()), &song_name(&t.title, t.explicit)).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), base.id.with("h"), hovered, 0.15);
     // Grows or shrinks on the row's own place, the list around it staying put.
@@ -1671,11 +1726,11 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         }
         x += rl.thumb_px + 14.0;
     }
-    let right = rect.right() - 41.0 - rl.pad;
+    let right = rect.right() - (more_w - 1.0) - rl.pad;
     let dim = theme::with_alpha(theme::text_dim(), rl.byline_alpha * opacity);
     let text_right = right - dur_w - rating_w;
     let avail = text_right - x;
-    let wide = avail > 520.0;
+    let wide = avail > 520.0 && !phone;
     // Album rows (numbered) are just song name and plays; other rows are
     // title + artists, then album, then plays when there's room.
     let album_row = o.number.is_some();
@@ -1699,6 +1754,10 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         (_, Some(by)) => Some(by.clone()),
         (sub, _) => sub,
     };
+    let sub = match t.duration.filter(|_| phone).map(super::fmt_time) {
+        Some(d) => Some(sub.filter(|s| !s.is_empty()).map_or(d.clone(), |s| format!("{d} • {s}"))),
+        None => sub,
+    };
     let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };
     // A downloaded song is marked at the start of its second line (of its only one, with none).
     let marked = crate::downloads::is_listed(t);
@@ -1709,7 +1768,10 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     }
     title_at(ui, pos2(title_x, title_y), &t.title, t.explicit, theme::semibold(14.5), title_col, title_room);
     if let Some(sub) = &sub {
-        linked_text(ui, pos2(x + mark_w, cy + 2.0), sub, &t.artists, theme::regular(13.0), dim, title_w - mark_w, acts);
+        // On a phone a tap anywhere on the row plays: a name that opened its artist would
+        // be in the way of that, and the row's menu has the artist.
+        let links: &[crate::model::Link] = if phone { &[] } else { &t.artists };
+        linked_text(ui, pos2(x + mark_w, cy + 2.0), sub, links, theme::regular(13.0), dim, title_w - mark_w, acts);
     }
     if let (Some(px), Some(p)) = (plays_x, &plays) {
         ui.painter().text(pos2(px, cy), Align2::LEFT_CENTER, p, theme::regular(13.5), dim);
@@ -1739,7 +1801,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             SongRating::Dislike => crate::tr!("ui-remove-dislike"),
             SongRating::Indifferent => crate::tr!("ui-like-song"),
         };
-        let slot = Rect::from_center_size(pos2(text_right + rating_w / 2.0, cy), Vec2::splat(26.0));
+        let slot = Rect::from_center_size(pos2(text_right + rating_w / 2.0, cy), Vec2::splat(least.max(26.0)));
         let button = named(ui.interact(slot, base.id.with(("rating", label)), Sense::click()), label)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let gesture = super::ratings::like_gesture(ui, &button, super::ratings::rating_id(t), rating == SongRating::Like, None);
@@ -1776,9 +1838,10 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     }
     // Not `hovered`: the queue's drag grip counts as dragged from the press, which would hide
     // the × before the click lands. The queue leaves it out once a drag has really started.
-    match o.queue_remove.filter(|_| pointer_on(&base)) {
+    match o.queue_remove.filter(|_| pointer_on(&base) || touch.is_some()) {
         Some(i) => {
-            let x = Rect::from_center_size(pos2(right - 14.0, cy), Vec2::splat(28.0));
+            let side = least.max(28.0);
+            let x = Rect::from_center_size(pos2(right - side / 2.0, cy), Vec2::splat(side));
             let xr = named(ui.interact(x, base.id.with("rm"), Sense::click()), crate::tr!("ui-remove-queue")).on_hover_cursor(egui::CursorIcon::PointingHand);
             if xr.hovered() {
                 ui.painter().circle_filled(x.center(), 14.0, theme::glass(0.16));
@@ -1789,12 +1852,12 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             }
         }
         None => {
-            if let Some(d) = t.duration {
+            if let Some(d) = t.duration.filter(|_| !phone) {
                 digits_at(ui, pos2(right, cy), &super::fmt_time(d), theme::regular(13.0), dim);
             }
         }
     }
-    let more_rect = Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(30.0));
+    let more_rect = Rect::from_center_size(pos2(rect.right() - more_w / 2.0 + if touch.is_some() { 0.0 } else { 1.0 }, cy), Vec2::splat(30.0));
     // Hidden at rest in some themes, not gone: it's there on hover, and right click opens the same menu.
     let more_id = base.id.with("more");
     let open_id = more_id.with("open");
