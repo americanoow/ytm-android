@@ -18,6 +18,25 @@ use crate::ytm::Scope;
 
 const CARD: f32 = 180.0;
 
+fn phone(ui: &Ui) -> bool {
+    super::mobile::sheet::phone(ui.ctx())
+}
+
+/// A row of a page's buttons: on a phone it wraps rather than run off the screen.
+fn button_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if phone(ui) { ui.horizontal_wrapped(add).inner } else { ui.horizontal(add).inner }
+}
+
+/// How wide a card is in a grid of them, and the gaps between: on a touch screen the
+/// columns fill the width.
+fn grid_cell(ui: &Ui) -> (f32, Vec2) {
+    let Some(m) = super::form::metrics(ui.ctx()) else { return (CARD, vec2(20.0, 22.0)) };
+    let (gap, full) = (12.0, ui.available_width());
+    let cols = (((full + gap) / (m.cell_min + gap)).floor() as usize).clamp(m.columns[0], m.columns[1]);
+    // A little under the exact share, so rounding never pushes the last one to a new line.
+    (((full - gap * (cols - 1) as f32) / cols as f32 - 0.5).floor(), vec2(gap, 16.0))
+}
+
 pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     arrive::page(ui.ctx(), app.page_changed);
     let t = if theme::anim_off() { 1.0 } else { theme::ease_out(((now - app.page_changed) / theme::secs(0.32)) as f32) };
@@ -224,7 +243,8 @@ fn song_grid(ui: &mut Ui, rows_ctx: &Rows, liked: &HashSet<String>, acts: &mut V
     let g = arrive::group(ui, id);
     let (l, r) = arrive::item(ui, g, 0, 10.0, |ui| shelf_header(ui, title, strap, None, Some(shelf_arrows(ui, id, more))));
     let nudge = r as i32 - l as i32;
-    let col_w = (ui.available_width() / 2.6).clamp(300.0, 420.0);
+    // On a phone a column is most of the screen, the next one showing at its edge.
+    let col_w = if phone(ui) { (ui.available_width() - 32.0).max(240.0) } else { (ui.available_width() / 2.6).clamp(300.0, 420.0) };
     let tracks: Vec<&Track> = tracks.iter().filter(|t| rows_ctx.shows(t)).collect();
     let mut picked = None;
     let (_, reached_end) = h_scroll(ui, id, nudge, tracks.len().div_ceil(rows.max(1)), col_w, 16.0, |ui| {
@@ -318,7 +338,12 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
 /// The Sort button and the box that narrow a page's song list, against the right edge of
 /// its row of buttons.
 fn find_box_right(ui: &mut Ui, find: &mut ListFind, sel: &mut Selection, page: &Page, tracks: &[Track]) {
-    find_tools(ui, find, sel, page, tracks, &[], false, false, &mut Vec::new(), true);
+    // On a phone they take a line of their own, under the buttons.
+    let phone = phone(ui);
+    if phone {
+        ui.end_row();
+    }
+    find_tools(ui, find, sel, page, tracks, &[], false, false, &mut Vec::new(), !phone);
 }
 
 /// The Sort button, then the find box; `right`: against the right edge of the row. Your own
@@ -489,8 +514,12 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
                 .inner_margin(egui::Margin { left: 20, right: 10, top: 8, bottom: 8 })
                 .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shade(0.45) })
                 .show(ui, |ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                    let narrow = phone(ui);
+                    if narrow {
+                        ui.set_max_width(area.width() - 48.0);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(narrow), |ui| {
+                        ui.spacing_mut().item_spacing.x = if narrow { 2.0 } else { 8.0 };
                         let count = if picked.is_empty() { crate::tr!("ui-select-songs").to_owned() } else { tr!("ui-selected-count", count = picked.len()) };
                         ui.label(RichText::new(count).font(theme::semibold(14.0)).color(theme::text()));
                         ui.add_space(10.0);
@@ -541,15 +570,21 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
     {
         ui.add_space(6.0);
         let g = arrive::group(ui, "home-chips");
-        ui.horizontal_wrapped(|ui| {
+        let actions = &mut app.actions;
+        let chips = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
             for (i, c) in h.chips.iter().enumerate() {
                 if arrive::item(ui, g, i, 6.0, |ui| chip(ui, browse_label(&c.title), c.selected)).clicked() {
                     let params = if c.selected { None } else { c.params.clone() };
-                    app.actions.push(Action::HomeChip(params));
+                    actions.push(Action::HomeChip(params));
                 }
             }
-        });
+        };
+        if phone(ui) {
+            widgets::swipe_row(ui, "home-chips", chips);
+        } else {
+            ui.horizontal_wrapped(chips);
+        }
     }
     // A refresh keeps showing the current feed; the skeleton is only for an empty one.
     if app.home.as_ref().is_none_or(|h| app.home_loading && h.shelves.is_empty()) {
@@ -758,7 +793,8 @@ fn mood(app: &mut App, ui: &mut Ui, params: &str, now: f64) {
 
 pub(super) fn page_title(ui: &mut Ui, title: &str) {
     ui.add_space(14.0);
-    ui.label(RichText::new(title).font(theme::bold(34.0)).color(theme::text()));
+    let px = super::form::metrics(ui.ctx()).map_or(34.0, |m| m.title_px);
+    ui.label(RichText::new(title).font(theme::bold(px)).color(theme::text()));
 }
 
 // ------------------------------------------------------------------ search
@@ -1182,8 +1218,17 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     ui.add_space(18.0);
     // Your own playlist's cover opens Edit playlist, where its picture changes too.
     let editable = app.logged_in && !is_album && c.owned && !matches!(id, "LM" | "SE");
-    ui.horizontal_top(|ui| {
-        let (img, img_resp) = ui.allocate_exact_size(Vec2::splat(232.0), if editable { Sense::click() } else { Sense::hover() });
+    let stacked = phone(ui);
+    let header = |ui: &mut Ui| {
+        let sense = if editable { Sense::click() } else { Sense::hover() };
+        let (img, img_resp) = if stacked {
+            let side = (ui.available_width() * 0.68).min(280.0);
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), side), Sense::hover());
+            let img = Rect::from_center_size(row.center(), Vec2::splat(side));
+            (img, ui.interact(img, ui.scope_id().with("header-art"), sense))
+        } else {
+            ui.allocate_exact_size(Vec2::splat(232.0), sense)
+        };
         let img = if look.app.header_art_hover != 1.0 { Rect::from_center_size(img.center(), img.size() * (1.0 + (look.app.header_art_hover - 1.0) * theme::anim_bool(ui.ctx(), "header-art-h", img_resp.hovered(), 0.2))) } else { img };
         let [sy, sb, sa] = look.app.header_art_shadow.unwrap_or([0.0, 40.0, 0.5]);
         widgets::soft_shadow(ui, img.translate(vec2(0.0, sy)), 10.0, sb, sa);
@@ -1201,18 +1246,28 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 acts.push(Action::EditPlaylist);
             }
         }
-        ui.add_space(26.0);
+        ui.add_space(if stacked { 14.0 } else { 26.0 });
         ui.vertical(|ui| {
             let full = ui.available_width();
-            ui.add_space(24.0);
+            ui.add_space(if stacked { 0.0 } else { 24.0 });
             ui.vertical(|ui| {
                 ui.set_max_width(full.min(760.0));
                 let kind = if is_album { tr!("ui-album") } else if c.is_show() { tr!("ui-podcast") } else { tr!("transfer-playlist") };
                 ui.label(RichText::new(kind.to_uppercase()).font(theme::semibold(12.0)).color(theme::text_dim()));
-                ui.label(RichText::new(&c.title).font(theme::weighted(look.app.header_title_weight, look.app.header_title_px)).color(theme::text()));
+                let title_px = super::form::metrics(ui.ctx()).filter(|_| stacked).map_or(look.app.header_title_px, |m| m.title_px);
+                ui.label(RichText::new(&c.title).font(theme::weighted(look.app.header_title_weight, title_px)).color(theme::text()));
                 ui.add_space(2.0);
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-                widgets::linked_text(ui, r.min, &c.byline(), &c.artists, theme::regular(15.0), theme::text_dim(), r.width(), acts);
+                let artist = c.artists.iter().find_map(|a| a.id.as_ref().map(|id| (id, &a.name)));
+                let tall = if stacked && artist.is_some() { widgets::least_target(ui.ctx()) } else { 20.0 };
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
+                // The whole row opens the artist there: a name alone is too small to tap.
+                let links: &[crate::model::Link] = if stacked { &[] } else { &c.artists };
+                widgets::linked_text(ui, pos2(r.left(), r.center().y - 10.0), &c.byline(), links, theme::regular(15.0), theme::text_dim(), r.width(), acts);
+                if let Some((artist, name)) = artist.filter(|_| stacked)
+                    && named(ui.interact(r, ui.scope_id().with("header-artist"), Sense::click()), name).clicked()
+                {
+                    acts.push(Action::Open(Target::Artist(artist.clone())));
+                }
                 let total: u32 = tracks.iter().filter_map(|t| t.duration).sum();
                 if total > 0 {
                     ui.label(
@@ -1234,7 +1289,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             // find box takes a line of its own.
             const BUTTONS_W: f32 = 820.0;
             let tools_w = super::find::BOX_W + if is_album { 0.0 } else { SORT_W };
-            let beside = full >= BUTTONS_W + tools_w;
+            let beside = !stacked && full >= BUTTONS_W + tools_w;
             let page = &app.page;
             let (selection, find) = (&mut app.selection, &mut app.find);
             ui.horizontal(|ui| {
@@ -1324,8 +1379,13 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 find_tools(ui, find, selection, page, tracks, &c.sorts, busy, sorting, acts, false);
             }
         });
-    });
-    ui.add_space(26.0);
+    };
+    if stacked {
+        ui.vertical(header);
+    } else {
+        ui.horizontal_top(header);
+    }
+    ui.add_space(if stacked { 16.0 } else { 26.0 });
     let number = |i: usize, t: &Track| is_album.then(|| t.track_nr.map_or(i + 1, |n| n as usize));
     let own = app.logged_in && c.owned && !is_album;
     // Only with all of it here and no load that would bring the old order back.
@@ -1438,7 +1498,8 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let uploaded = crate::ytm::uploaded(id);
     // Hero banner fading into the page.
     let w = ui.available_width();
-    let hero_h = (w * 0.34).clamp(240.0, 380.0);
+    let narrow = phone(ui);
+    let hero_h = if narrow { (w * 0.7).clamp(220.0, 300.0) } else { (w * 0.34).clamp(240.0, 380.0) };
     let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
     if let Some(t) = a.banner.iter().max_by_key(|t| t.width) {
         let img_ratio = if t.height > 0 { t.width as f32 / t.height as f32 } else { 16.0 / 9.0 };
@@ -1455,7 +1516,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let [from, to] = crate::preset::active().app.header_gradient.unwrap_or([0.0, 0.85]).map(|a| a.clamp(0.0, 1.0));
     let wash = egui::Rangef::new(hero.center().y - 40.0, hero.bottom());
     super::shell::picture_wash(ui.painter(), hero, egui::CornerRadius::same(14), 14.0, wash, from, to);
-    let base = hero.left_bottom() + vec2(28.0, -30.0);
+    let base = hero.left_bottom() + vec2(if narrow { 16.0 } else { 28.0 }, -30.0);
     // Behind the name and the subscriber count, at least as dark as the default darkening has
     // it, so they read on a pale picture whatever the theme's darkening leaves there. What
     // that takes on top of the theme's, wherever it's needed at all, only grows further down,
@@ -1466,12 +1527,16 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if scrim > 0.002 {
         super::shell::picture_wash(ui.painter(), hero, egui::CornerRadius::same(14), 14.0, egui::Rangef::new(base.y - 210.0, base.y - 110.0), 0.0, scrim);
     }
-    ui.painter().text(base - vec2(0.0, 44.0), Align2::LEFT_BOTTOM, &a.name, theme::bold(58.0), Color32::WHITE);
+    if narrow {
+        widgets::text_at(ui, base - vec2(0.0, 82.0), &a.name, theme::bold(30.0), Color32::WHITE, w - 32.0);
+    } else {
+        ui.painter().text(base - vec2(0.0, 44.0), Align2::LEFT_BOTTOM, &a.name, theme::bold(58.0), Color32::WHITE);
+    }
     if let Some(s) = a.subscribers {
         ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, crate::tr!("status-subscribers", count = s, shown = crate::i18n::decimal(&compact(s))), theme::regular(14.0), theme::text_dim());
     }
     ui.add_space(18.0);
-    ui.horizontal(|ui| {
+    button_row(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         play_pill(ui, acts, &Target::Artist(id.to_owned()), &header_tracks, &app.find, &app.page);
         if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !header_tracks.is_empty() {
@@ -1481,6 +1546,10 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             && pill(ui, crate::tr!("ui-radio"), Some(icon::RADIO), false).clicked() {
                 acts.push(radio(first, &a.mix));
             }
+        // A scope doesn't wrap with the row around it: on a phone it has a line of its own.
+        if narrow && a.channel_id.is_some() {
+            ui.end_row();
+        }
         // Greyed out while a subscribe or unsubscribe runs: a click then wouldn't count.
         if a.channel_id.is_some()
             && ui.add_enabled_ui(!subscribing, |ui| pill(ui, if a.subscribed { crate::tr!("ui-subscribed") } else { crate::tr!("ui-subscribe") }, None, false)).inner.clicked()
@@ -1490,14 +1559,21 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     });
     if !top.is_empty() {
         ui.add_space(26.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(if uploaded { crate::tr!("nav-songs") } else { crate::tr!("nav-top-songs") }).font(theme::bold(24.0)).color(theme::text()));
+        button_row(ui, |ui| {
+            let px = super::form::metrics(ui.ctx()).map_or(24.0, |m| m.section_px);
+            ui.label(RichText::new(if uploaded { crate::tr!("nav-songs") } else { crate::tr!("nav-top-songs") }).font(theme::bold(px)).color(theme::text()));
             if let Some(pl) = &a.top_playlist {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut show_all = |ui: &mut Ui| {
                     if pill(ui, crate::tr!("nav-show-all"), None, false).clicked() {
                         acts.push(Action::Open(Target::Playlist(pl.clone())));
                     }
-                });
+                };
+                // Beside a long title on a phone it takes the next line.
+                if narrow {
+                    show_all(ui);
+                } else {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), show_all);
+                }
             }
         });
         ui.add_space(12.0);
@@ -1590,7 +1666,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
 fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     page_title(ui, tr!("nav-library"));
     ui.add_space(12.0);
-    ui.horizontal_wrapped(|ui| {
+    let tabs = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let podcasts = app.show_podcasts;
         for t in LibTab::ALL.into_iter().filter(|t| podcasts || *t != LibTab::Podcasts) {
@@ -1604,7 +1680,12 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 }
             }
         }
-    });
+    };
+    if phone(ui) {
+        widgets::swipe_row(ui, "library-tabs", tabs);
+    } else {
+        ui.horizontal_wrapped(tabs);
+    }
     ui.add_space(12.0);
     // Downloads are on this computer; the rest is the account's.
     if !app.logged_in && tab != LibTab::Downloads {
@@ -1619,11 +1700,12 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     // `pinned`: on Library › Playlists, where playlists are pinned.
     let grid = |ui: &mut Ui, cards: &[Card], order: &[usize], pinned: Option<&[String]>, acts: &mut Vec<Action>| {
         let g = arrive::group(ui, "library-grid");
+        let (cell, gaps) = grid_cell(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
+            ui.spacing_mut().item_spacing = gaps;
             for (k, &i) in order.iter().enumerate() {
                 let pin = pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
-                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], CARD, false, pin, acts));
+                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], cell, false, pin, acts));
             }
         });
     };
@@ -1636,12 +1718,12 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 return;
             }
             let Some(h) = &app.history else { return };
-            ui.horizontal(|ui| find_box_right(ui, &mut app.find, &mut app.selection, &app.page, h));
+            button_row(ui, |ui| find_box_right(ui, &mut app.find, &mut app.selection, &app.page, h));
             ui.add_space(8.0);
             list(ui, &rows, &app.liked, h, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false }, &mut app.actions);
         }
         LibTab::Uploads => {
-            ui.horizontal(|ui| {
+            button_row(ui, |ui| {
                 if pill(ui, crate::tr!("nav-upload-music"), Some(icon::UPLOAD), true).clicked() {
                     app.pick_uploads(ui.ctx());
                 }
@@ -1671,7 +1753,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 return;
             }
             let Some(songs) = &app.downloads else { return };
-            ui.horizontal(|ui| {
+            button_row(ui, |ui| {
                 if !songs.is_empty() {
                     if pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked() {
                         app.actions.push(play_all(&app.find, &app.page, songs));
@@ -1737,7 +1819,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new(crate::tr!("nav-empty")).color(theme::text_dim()));
             }
             if !liked.is_empty() {
-                ui.horizontal(|ui| {
+                button_row(ui, |ui| {
                     if pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked() {
                         app.actions.push(play_all(&app.find, &app.page, liked));
                     }

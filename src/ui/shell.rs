@@ -1140,7 +1140,11 @@ pub(super) fn search_field(app: &mut App, ui: &mut Ui, size: Vec2) {
     let search_icon = if sl.accent_icon { app.accent_color() } else { theme::text_dim() };
     icon_at(ui, pos2(rect.left() + 22.0, rect.center().y), icon::SEARCH, 17.0, search_icon);
     let clearable = !app.search_text.is_empty();
-    let inner = Rect::from_min_max(pos2(rect.left() + 42.0, rect.top() + 4.0), pos2(rect.right() - if clearable { 78.0 } else { 46.0 }, rect.bottom() - 4.0));
+    // A finger's buttons at its end take more of it.
+    let least = widgets::least_target(ui.ctx());
+    let (first, second) = if least > 0.0 { (least / 2.0 + 2.0, least * 1.5 + 2.0) } else { (25.0, 57.0) };
+    let end = if clearable { second + (least / 2.0).max(21.0) } else { first + (least / 2.0).max(21.0) };
+    let inner = Rect::from_min_max(pos2(rect.left() + 42.0, rect.top() + 4.0), pos2(rect.right() - end, rect.bottom() - 4.0));
     // Up and Down walk the suggestions (past either end back to what was typed). Taken
     // before the box sees them, where they'd move the caret. Only bare arrows (Shift
     // selects text), and only suggestions for what's typed now, not ones still being replaced.
@@ -1187,7 +1191,7 @@ pub(super) fn search_field(app: &mut App, ui: &mut Ui, size: Vec2) {
     }
     // Recognize song, at the box's end: in the accent while it listens, and a click stops it.
     let busy = app.recognize.busy();
-    let b = Rect::from_center_size(pos2(rect.right() - 25.0, rect.center().y), Vec2::splat(30.0));
+    let b = widgets::finger_rect(ui.ctx(), Rect::from_center_size(pos2(rect.right() - first, rect.center().y), Vec2::splat(30.0)));
     let name = if busy { crate::tr!("recognize-cancel") } else { crate::tr!("recognize-overline") };
     let resp = named(ui.interact(b, ui.scope_id().with("search-recognize"), Sense::click()), name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
@@ -1200,7 +1204,7 @@ pub(super) fn search_field(app: &mut App, ui: &mut Ui, size: Vec2) {
         super::recognize::toggle(app);
     }
     if clearable {
-        let x = Rect::from_center_size(pos2(rect.right() - 57.0, rect.center().y), Vec2::splat(30.0));
+        let x = widgets::finger_rect(ui.ctx(), Rect::from_center_size(pos2(rect.right() - second, rect.center().y), Vec2::splat(30.0)));
         let resp = named(ui.interact(x, ui.scope_id().with("search-clear"), Sense::click()), crate::tr!("nav-clear-search")).on_hover_cursor(egui::CursorIcon::PointingHand);
         let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
         if h > 0.0 {

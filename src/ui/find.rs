@@ -186,13 +186,14 @@ impl ListFind {
         if total < MIN_SONGS && self.query.is_empty() {
             return false;
         }
-        let w = ui.available_width().min(BOX_W);
-        let (rect, field) = ui.allocate_exact_size(vec2(w, BOX_H), Sense::click());
+        let least = super::widgets::least_target(ui.ctx());
+        let (w, h) = (ui.available_width().min(BOX_W), least.max(BOX_H));
+        let (rect, field) = ui.allocate_exact_size(vec2(w, h), Sense::click());
         let field = field.on_hover_cursor(egui::CursorIcon::Text);
-        ui.painter().rect_filled(rect, BOX_H / 2.0, theme::glass(0.09));
+        ui.painter().rect_filled(rect, h / 2.0, theme::glass(0.09));
         icon_at(ui, pos2(rect.left() + 18.0, rect.center().y), icon::SEARCH, 15.0, theme::text_dim());
         let clearable = !self.query.is_empty();
-        let end = rect.right() - if clearable { 36.0 } else { 12.0 };
+        let end = rect.right() - if clearable { least.max(36.0) } else { 12.0 };
         let count = self.searching(page).then(|| self.rows(page, tracks)).flatten().map(|s| ui.painter().layout_no_wrap(crate::tr!("ui-find-count", found = s.len(), total = total), theme::regular(12.5), theme::text_faint()));
         let count_w = count.as_ref().map_or(0.0, |g| g.size().x + 8.0);
         let inner = Rect::from_min_max(pos2(rect.left() + 34.0, rect.top() + 3.0), pos2((end - count_w).max(rect.left() + 60.0), rect.bottom() - 3.0));
@@ -211,7 +212,7 @@ impl ListFind {
         );
         let mut changed = edit.changed();
         if clearable {
-            let x = Rect::from_center_size(pos2(rect.right() - 19.0, rect.center().y), Vec2::splat(26.0));
+            let x = super::widgets::finger_rect(ui.ctx(), Rect::from_center_size(pos2(rect.right() - (least / 2.0).max(19.0), rect.center().y), Vec2::splat(26.0)));
             let resp = named(ui.interact(x, ui.scope_id().with("find-clear"), Sense::click()), crate::tr!("settings-clear")).on_hover_cursor(egui::CursorIcon::PointingHand);
             let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
             if h > 0.0 {

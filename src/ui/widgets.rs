@@ -1964,6 +1964,10 @@ fn checkbox(ui: &Ui, c: Pos2, on: bool) {
 pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: Option<&str>, arrows: Option<(bool, bool)>) -> (bool, bool) {
     let mut res = (false, false);
     let look = &crate::preset::active().app;
+    // A finger swipes the shelf: arrows would only take room from its title.
+    let touch = super::form::metrics(ui.ctx());
+    let arrows = arrows.filter(|_| touch.is_none());
+    let heading = touch.map_or(look.heading_px, |m| m.section_px);
     ui.add_space(26.0);
     ui.horizontal(|ui| {
         if let Some(url) = strap_thumb {
@@ -1976,7 +1980,8 @@ pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: 
             if let Some(s) = strap {
                 ui.label(egui::RichText::new(s.to_uppercase()).font(theme::semibold(12.0)).color(theme::with_alpha(theme::text_dim(), look.strap_alpha)));
             }
-            ui.label(egui::RichText::new(title).font(theme::weighted(look.heading_weight, look.heading_px)).extra_letter_spacing(look.heading_tracking_em * look.heading_px).color(theme::text()));
+            let title = egui::Label::new(egui::RichText::new(title).font(theme::weighted(look.heading_weight, heading)).extra_letter_spacing(look.heading_tracking_em * heading).color(theme::text()));
+            ui.add(if touch.is_some() { title.wrap() } else { title });
         });
         if let Some((left, right)) = arrows {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2124,6 +2129,9 @@ pub fn h_scroll<R>(ui: &mut Ui, id: &str, nudge: i32, count: usize, item_width: 
         // Not `inner_rect`'s height: that's all the room left below, over the next shelves.
         d.insert_temp(size_id, vec2(out.inner_rect.width(), out.content_size.y));
     });
+    if least_target(ui.ctx()) > 0.0 && count > visible && max_scroll > 0.0 && held.or(coast).is_some_and(|x| x >= max_scroll - 0.5) {
+        reached_end = true;
+    }
     // For the header's next frame: it's drawn before the shelf.
     let at = target.unwrap_or(out.state.clamped_offset().x);
     let goes = |nudge| shelf_page_target(&starts, step, at, nudge);
@@ -2133,6 +2141,21 @@ pub fn h_scroll<R>(ui: &mut Ui, id: &str, nudge: i32, count: usize, item_width: 
         ui.ctx().request_repaint();
     }
     (out.inner, reached_end)
+}
+
+/// A row of chips that scrolls sideways under a finger, rather than wrap onto more lines.
+pub fn swipe_row(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
+    let known = egui::Id::unique(("swipe-row", id));
+    let width = ui.ctx().data(|d| d.get_temp::<f32>(known)).unwrap_or(0.0);
+    let (now, _) = h_scroll(ui, id, 0, 1, width.max(1.0), 0.0, |ui| {
+        let start = ui.cursor().left();
+        add(ui);
+        ui.cursor().left() - start - ui.spacing().item_spacing.x
+    });
+    if (now - width).abs() > 0.5 {
+        ui.ctx().data_mut(|d| d.insert_temp(known, now));
+        ui.ctx().request_repaint();
+    }
 }
 
 /// What a drag on a shelf asks of it this frame: move it by, or coast it on by, points.
