@@ -2102,11 +2102,16 @@ const SETTINGS_SEARCH_H: f32 = 34.0;
 pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
     // Faded linearly: eased, it would hang on screen most of the way out.
     let e = theme::anim_bool_linear(ctx, "settings-sheet", app.settings_open, 0.16);
+    let shown = egui::Id::unique("settings-sheet-shown");
     if e <= 0.001 {
-        // Opened again, a narrow window starts at the list of categories.
-        app.settings_page = false;
+        // Opened again, a narrow window starts at the list of categories. Reset once, as
+        // it closes: a shortcut to a category asks for its page before the sheet opens.
+        if !app.settings_open && ctx.data_mut(|d| d.remove_temp::<bool>(shown)).is_some() {
+            app.settings_page = false;
+        }
         return;
     }
+    ctx.data_mut(|d| d.insert_temp(shown, true));
     let words: Vec<String> = app.settings_query.to_lowercase().split_whitespace().map(str::to_owned).collect();
     FILTER.set(SettingsFilter { words, ..Default::default() });
     let narrow = region.width() < SETTINGS_NARROW;
@@ -3946,6 +3951,7 @@ fn settings_about(app: &mut App, ui: &mut Ui) {
             }
         });
         for (title, desc) in [
+            (tr!("settings-android-port"), tr!("settings-about-android-credit")),
             (tr!("settings-lyrics"), tr!("settings-about-lyrics-sources")),
             (tr!("settings-themes"), tr!("settings-about-themes-credit")),
             (tr!("settings-background"), tr!("settings-about-background-credit")),

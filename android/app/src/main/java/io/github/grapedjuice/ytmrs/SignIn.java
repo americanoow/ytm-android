@@ -2,6 +2,8 @@ package io.github.grapedjuice.ytmrs;
 
 import android.accounts.Account;
 import android.accounts.AccountManager;
+import android.accounts.AccountManagerFuture;
+import android.accounts.OperationCanceledException;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -10,6 +12,8 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.widget.EditText;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * Asks how to sign in: cookies pasted from a browser, or a Google account the phone's
  * account service (microG) holds. The app asks under its own name, so the service and
@@ -17,6 +21,8 @@ import android.widget.EditText;
  */
 final class SignIn {
     private static final int CHOOSE = 41;
+    // Long enough to read and accept Google's question about access.
+    private static final long ANSWER_SECONDS = 60;
     private static final String SCOPE = "oauth2:https://www.google.com/accounts/OAuthLogin";
     private static final String[] ACCOUNT_TYPES = {"com.google", "app.revanced"};
 
@@ -63,14 +69,18 @@ final class SignIn {
         }
         Account account = new Account(
                 data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME), data.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE));
-        AccountManager.get(activity).getAuthToken(account, SCOPE, null, activity, future -> {
+        AccountManagerFuture<Bundle> asked = AccountManager.get(activity).getAuthToken(account, SCOPE, null, activity, null, null);
+        // microG gives no answer at all when Google refuses an app, so the wait has an end.
+        // An empty failure is login.rs's "no access".
+        new Thread(() -> {
             try {
-                Bundle bundle = future.getResult();
-                String token = bundle.getString(AccountManager.KEY_AUTHTOKEN);
-                nativeSignIn(token == null ? FAILED : TOKEN, token == null ? "no token" : token);
+                String token = asked.getResult(ANSWER_SECONDS, TimeUnit.SECONDS).getString(AccountManager.KEY_AUTHTOKEN);
+                nativeSignIn(token == null ? FAILED : TOKEN, token == null ? "" : token);
+            } catch (OperationCanceledException e) {
+                nativeSignIn(FAILED, "");
             } catch (Exception e) {
                 nativeSignIn(FAILED, String.valueOf(e.getMessage()));
             }
-        }, null);
+        }).start();
     }
 }

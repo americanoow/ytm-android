@@ -273,6 +273,12 @@ fn ladder(table: &[[f32; 2]], dist: usize) -> (f32, f32) {
     table.get(dist.saturating_sub(1)).or(table.last()).map_or((1.0, 0.0), |e| (e[0], e[1]))
 }
 
+/// A theme's steps for the lines around the sung one, [opacity, blur], without the blur:
+/// every theme shows its lyrics sharp, which reads better, above all on a phone.
+fn sharp(steps: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    steps.iter().map(|&[opacity, _]| [opacity, 0.0]).collect()
+}
+
 impl Cfg {
     /// The most a line is scaled up: while sung, or under a theme's hover scale.
     fn max_scale(&self) -> f32 {
@@ -363,10 +369,10 @@ impl Cfg {
             reveal_dim: s.reveal_dim_alpha,
             line_fade: s.line_fade_secs.max(0.01) as f64,
             sung_fade: s.sung_fade,
-            past: s.past.clone(),
-            upcoming: s.upcoming.clone(),
-            past_lines: if s.past_line_synced.is_empty() { s.past.clone() } else { s.past_line_synced.clone() },
-            upcoming_lines: if s.upcoming_line_synced.is_empty() { s.upcoming.clone() } else { s.upcoming_line_synced.clone() },
+            past: sharp(&s.past),
+            upcoming: sharp(&s.upcoming),
+            past_lines: sharp(if s.past_line_synced.is_empty() { &s.past } else { &s.past_line_synced }),
+            upcoming_lines: sharp(if s.upcoming_line_synced.is_empty() { &s.upcoming } else { &s.upcoming_line_synced }),
             past_dim: s.past_dim_alpha,
             past_color: ink.or_else(|| colour(&s.past_color)),
             opacity_t: s.opacity_transition,
@@ -467,7 +473,7 @@ impl Cfg {
             panel_reveal: s.panel_reveal,
             bg_lit: s.background_lit_alpha,
             exit_by_side: s.line_exit_by_side,
-            blur_from: s.active_blur_from,
+            blur_from: None,
             marker_alt: s.marker_colors_alt.iter().map(|c| crate::preset::paint(c, accent)).collect(),
             saturate_far: s.rest_saturate_far,
             shadow_blur: s.word_shadow_blur,

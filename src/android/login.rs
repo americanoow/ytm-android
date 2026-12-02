@@ -55,6 +55,7 @@ pub(super) fn answered(kind: i32, value: String) {
                 Ok(cookie) => Outcome::Cookie(cookie),
                 Err(e) => Outcome::Failed(format!("{e:#}")),
             },
+            3 if value.is_empty() => Outcome::Failed(crate::tr!("android-account-refused").to_owned()),
             3 => Outcome::Failed(value),
             _ => Outcome::Cancelled,
         };

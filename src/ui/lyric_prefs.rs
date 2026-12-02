@@ -68,7 +68,7 @@ impl Prefs {
         let num = |k: &str| get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         Self {
             order,
-            target: get("lyric_lang").filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into()),
+            target: saved_target(&get),
             global_offset: num("lyric_offset"),
             word_trim: num("lyric_trim_word"),
             line_trim: num("lyric_trim_line"),
@@ -92,6 +92,7 @@ impl Prefs {
         let order: Vec<String> = self.order.iter().map(|(p, on)| if *on { p.key().to_owned() } else { format!("d_{}", p.key()) }).collect();
         storage.set_string("lyric_providers", order.join(","));
         storage.set_string("lyric_lang", self.target.clone());
+        storage.set_string("lyric_lang_own", "1".to_owned());
         storage.set_string("lyric_offset", format!("{:.1}", self.global_offset));
         storage.set_string("lyric_trim_word", format!("{:.1}", self.word_trim));
         storage.set_string("lyric_trim_line", format!("{:.1}", self.line_trim));
@@ -160,6 +161,17 @@ impl Prefs {
     pub fn offset(&self, video_id: &str, source: Provider, richsync: bool) -> f64 {
         (self.global_offset + self.song_offset(video_id, source) + if richsync { self.word_trim } else { self.line_trim }) as f64
     }
+}
+
+/// The language lyrics are translated into: the saved one, else the interface's own, as a
+/// translation into English, which most songs are already in, shows nothing.
+fn saved_target(get: &impl Fn(&str) -> Option<String>) -> String {
+    // Android builds up to now saved "en" whether or not anyone had picked it.
+    let unpicked = |l: &str| cfg!(target_os = "android") && l == "en" && get("lyric_lang_own").is_none();
+    get("lyric_lang").filter(|l| !l.is_empty() && !unpicked(l)).unwrap_or_else(|| {
+        let interface = crate::i18n::current();
+        crate::i18n::LANGUAGES.iter().find(|l| l.locale == interface).map_or("en", |l| l.lyrics).to_owned()
+    })
 }
 
 /// `findBestLanguageMatch`: a translation shipped with the lyrics in the listener's language.

@@ -475,6 +475,8 @@ settings-background = Fundo
 settings-about-background-credit = Um port de Kawarp, MIT © Better Lyrics
 settings-fonts-and-icons = Fontes e ícones
 settings-about-fonts-credit = Inter, DM Sans, Google Sans Flex, Figtree, Instrument Sans (SIL OFL 1.1) • Lucide (ISC)
+settings-android-port = Versão para Android
+settings-about-android-credit = Port de PC para Android feito por Juan Souza Couto (americanoow)
 # { $shown } is { $count } written with its thousands separators.
 settings-downloads-and-counting = { $count ->
     [one] { $shown } download e contando
