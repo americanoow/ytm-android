@@ -20,8 +20,8 @@ bloco: do mais útil para o menos.
 
 | Item | Hoje | Caminho sugerido |
 | --- | --- | --- |
-| Login | Colar cookies de um navegador | Página de login em uma `WebView` Android e leitura dos cookies com `CookieManager`. O Google pode recusar WebViews |
-| Conta Google do aparelho | Retirada: o Google recusa um app não registrado (`UNREGISTERED_ON_API_CONSOLE`) | Só com um registro que o Google aceite para este app |
+| Login | Conta do microG (a página do Google abre numa `WebView` e pede a senha) ou colar cookies de um navegador | Entrar sem digitar a senha (linha abaixo) |
+| Conta do aparelho sem senha | O token OAuth é recusado (`UNREGISTERED_ON_API_CONSOLE`) e o endereço de sessão web (`weblogin`) ainda leva à página de senha do Google. O app **não** imita a assinatura do YouTube Music | Só com um caminho que o Google ou o microG aceitem para este app |
 | Guarda dos cookies | Arquivo na pasta privada do app (`vault.rs`) | Cifrar com uma chave do Android Keystore |
 | Login do Spotify (transferência) | Colar o cookie `sp_dc` | Mesma WebView |
 

@@ -41,10 +41,17 @@ phones, turn off Auto Blocker (Settings › Security and privacy) if it refuses.
 
 ## Signing in
 
-**Sign in** asks for cookies: the `Cookie` header of a request to `music.youtube.com`
+**Sign in** offers two ways.
+
+**Use a microG account** picks a Google account that the phone's account service (microG)
+holds and asks it for a web session, under the app's own name. Google's sign-in page
+opens in a web view, where it may ask for the password and a second step; once YouTube
+Music loads, the app keeps that session's cookies and clears the view. Google can refuse
+this at any time.
+
+**Pasting cookies** works too: the `Cookie` header of a request to `music.youtube.com`
 from a signed-in desktop browser (developer tools, Network tab), or a `cookies.txt`
 export. They are as good as the password: don't send them through anything you don't
-trust. They are kept in the app's private folder.
+trust.
 
-There is no sign-in with a Google account of the phone: Google refuses an app that isn't
-registered for it.
+Either way the session is kept in the app's private folder.

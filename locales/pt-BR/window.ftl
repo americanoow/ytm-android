@@ -53,6 +53,8 @@ palette-search = Buscar páginas, configurações, playlists e ações
 palette-search-for = Buscar “{ $query }”
 
 ### Android
+android-sign-in-microg = Usar uma conta do microG
+android-account-refused = O Google não deu a este app acesso a essa conta. Cole os cookies.
 android-paste-cookies = Colar cookies
 android-paste-cookies-hint = O cabeçalho Cookie de music.youtube.com, ou um arquivo cookies.txt
 android-paste-spotify-hint = O cookie sp_dc de open.spotify.com
