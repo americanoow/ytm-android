@@ -18,6 +18,7 @@ backend-offline = Can't reach YouTube Music. Downloaded songs still play, from L
 backend-offline-in-downloads = Can't reach YouTube Music. Downloaded songs still play.
 backend-offline-proxy = Can't reach YouTube Music through the proxy (Settings › Network › Proxy). Downloaded songs still play.
 backend-unreachable = can't reach YouTube Music
+backend-stream-refused = YouTube refused each stream it had for this song lately; try again later
 backend-proxy-region = YouTube Music isn't available where your proxy connects from. Try another proxy or server (Settings › Network)
 backend-region = YouTube Music isn't available in the country this connection comes from
 backend-bot-check = Google is asking this connection to prove it isn't a bot, so YouTube Music won't answer the app for now. Try again later or from another network
