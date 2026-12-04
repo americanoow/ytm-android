@@ -1696,7 +1696,7 @@ pub fn install_style(ctx: &egui::Context) {
         s.spacing.scroll = egui::style::ScrollStyle::floating();
         // A flicked list carries further on a phone, where egui's glide felt dragged.
         if cfg!(target_os = "android") {
-            s.spacing.scroll.kinetic.decay_time = 0.9;
+            s.spacing.scroll.kinetic.decay_time = 1.4;
         }
         // egui fades a scrolled list's edges in its own panel colour, square: over the app's
         // own backgrounds that's a dark band, showing at the corners of a rounded row.

@@ -1065,7 +1065,7 @@ pub fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, pin: Option<bool>,
             }
             if super::actions::shareable(t) {
                 menu_divider(ui);
-                if menu_action(ui, None, crate::tr!("ui-copy-link")) {
+                if menu_action(ui, None, super::actions::share_label()) {
                     acts.push(Action::Share(t.clone()));
                 }
             }
@@ -1269,7 +1269,7 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
     {
         acts.push(Action::RemoveFromPlaylist(vec![i]));
     }
-    if menu_action(ui, None, crate::tr!("ui-copy-link")) {
+    if menu_action(ui, None, super::actions::share_label()) {
         acts.push(Action::Share(Target::Song(t.clone())));
     }
     match crate::downloads::file_for(t) {
@@ -1338,7 +1338,7 @@ pub fn song_action_icons(ui: &mut Ui, t: &Track, liked: bool, acts: &mut Vec<Act
         if icon(ui, icon::LIST_PLUS, crate::tr!("ui-add-playlist")) {
             acts.push(Action::AddToPlaylist(vec![t.clone()]));
         }
-        if icon(ui, icon::LINK, crate::tr!("ui-copy-link")) {
+        if icon(ui, icon::LINK, super::actions::share_label()) {
             acts.push(Action::Share(Target::Song(t.clone())));
         }
         match crate::downloads::file_for(t) {
@@ -2200,7 +2200,7 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
     let lock = ui.ctx().options(|o| o.input_options.max_click_dist);
     /// How much of the speed at letting go it coasts on: points per point/second.
     // Further on a phone, as its lists do.
-    const COAST: f32 = if cfg!(target_os = "android") { 0.5 } else { 0.3 };
+    const COAST: f32 = if cfg!(target_os = "android") { 0.8 } else { 0.3 };
     let (mut moved, mut axis, mut finger): (Vec2, Option<usize>, bool) = ui.ctx().data(|d| d.get_temp(state_id)).unwrap_or((Vec2::ZERO, None, false));
     if resp.drag_started() {
         // Told once: the frame a finger lifts has no touches left in it.
@@ -2265,6 +2265,28 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
     }
     ui.ctx().data_mut(|d| d.insert_temp(state_id, (moved, axis, finger)));
     out
+}
+
+/// The share symbol, three dots joined, which the icon font lacks.
+pub fn share_glyph(ui: &Ui, center: Pos2, size: f32, color: Color32) {
+    let at = |x: f32, y: f32| center + vec2(x, y) * size;
+    let (from, up, down) = (at(-0.27, 0.0), at(0.25, -0.31), at(0.25, 0.31));
+    let line = egui::Stroke::new(size * 0.085, color);
+    ui.painter().line_segment([from, up], line);
+    ui.painter().line_segment([from, down], line);
+    for dot in [from, up, down] {
+        ui.painter().circle_filled(dot, size * 0.14, color);
+    }
+}
+
+/// A round button that shares, as big as [`more_pill`].
+pub fn share_pill(ui: &mut Ui) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(least_target(ui.ctx()).max(38.0)), Sense::click());
+    let resp = named(resp, crate::tr!("ui-share"));
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    ui.painter().circle_filled(rect.center(), 19.0, theme::glass(0.10 + 0.08 * h));
+    share_glyph(ui, rect.center(), 19.0, theme::text());
+    resp
 }
 
 /// The skeleton's light band sweeping across `r`, for anything still loading.

@@ -246,12 +246,33 @@ impl UnisonCredit {
 }
 
 impl Lyrics {
-    fn new(provider: Provider, lines: Vec<Line>, language: Option<String>, songwriters: Vec<String>) -> Option<Self> {
+    fn new(provider: Provider, mut lines: Vec<Line>, language: Option<String>, songwriters: Vec<String>) -> Option<Self> {
         if lines.is_empty() {
             return None;
         }
+        for line in &mut lines {
+            readable(&mut line.text);
+            line.parts.iter_mut().for_each(|p| readable(&mut p.text));
+        }
         let sync = derive_sync(&lines);
         Some(Self { lines, sync, provider, language, songwriters, unison: None })
+    }
+}
+
+/// Windows-1252's quotes and dashes where a source passed them on undecoded ("Ain\u{92}t"):
+/// no font draws those code points.
+fn readable(text: &mut String) {
+    let meant = |c| match c {
+        '\u{91}' => '‘',
+        '\u{92}' => '’',
+        '\u{93}' => '“',
+        '\u{94}' => '”',
+        '\u{96}' => '–',
+        '\u{97}' => '—',
+        c => c,
+    };
+    if text.chars().any(|c| meant(c) != c) {
+        *text = text.chars().map(meant).collect();
     }
 }
 
@@ -2126,6 +2147,12 @@ mod tests {
     fn timed(lines: &[(i32, i32, &str, bool)], sync: Sync) -> Lyrics {
         let lines = lines.iter().map(|&(start, dur, text, instrumental)| Line { start, dur, text: text.into(), instrumental, ..Default::default() }).collect();
         Lyrics { lines, sync, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None }
+    }
+
+    #[test]
+    fn undecoded_windows_punctuation_is_read() {
+        let l = Lyrics::new(Provider::PortatoRich, vec![Line { text: "Ain\u{92}t \u{93}true\u{94}".into(), ..Default::default() }], None, vec![]).unwrap();
+        assert_eq!(l.lines[0].text, "Ain’t “true”");
     }
 
     #[test]

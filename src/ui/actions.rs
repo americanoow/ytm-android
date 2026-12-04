@@ -292,6 +292,10 @@ impl App {
                 self.backend.request(Req::RemoveRating { video_id, was_disliked: true });
             }
             Action::RemoveLike(track) => self.request_unlike(Unlike::Rating(track)),
+            // A phone shares through the system's sheet, which also copies.
+            #[cfg(target_os = "android")]
+            Action::Share(target) => crate::android::call_with_strings("share", &[&share_url(&target)]),
+            #[cfg(not(target_os = "android"))]
             Action::Share(target) => {
                 self.share_pending = Some(share_url(&target));
                 self.toast(crate::tr!("status-link-copied"));
@@ -791,6 +795,11 @@ impl App {
 /// only for the account that uploaded it.
 pub(super) fn shareable(target: &Target) -> bool {
     !matches!(target, Target::Album(id) | Target::Artist(id) if crate::ytm::uploaded(id))
+}
+
+/// What menus call [`super::Action::Share`]: a phone shares, a desktop copies the link.
+pub(super) fn share_label() -> &'static str {
+    if cfg!(target_os = "android") { crate::tr!("ui-share") } else { crate::tr!("ui-copy-link") }
 }
 
 fn share_url(target: &Target) -> String {

@@ -253,6 +253,14 @@ public class MainActivity extends NativeActivity {
 
     // Called from Rust, on its own threads.
 
+    /** The system's sheet to send a link on, or copy it. */
+    public void share(String link) {
+        runOnUiThread(() -> {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link);
+            startActivity(Intent.createChooser(send, null));
+        });
+    }
+
     /** The system's picker, for a picture (src/android/mod.rs). */
     public void pickPicture() {
         runOnUiThread(() -> {

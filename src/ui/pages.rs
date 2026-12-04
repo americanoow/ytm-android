@@ -1342,6 +1342,10 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                     }
                     // Only your own playlists can be edited or deleted (mixes and others' playlists can't).
                     let own = app.logged_in && !auto && !is_album && c.owned;
+                    // On a phone sharing has a button of its own; a desktop's is in the menu.
+                    if super::form::metrics(ui.ctx()).is_some() && super::actions::shareable(&target) && widgets::share_pill(ui).clicked() {
+                        acts.push(Action::Share(target.clone()));
+                    }
                     let more = widgets::more_pill(ui, crate::tr!("ui-more-options"));
                     widgets::menu_popup(&more).show(|ui| {
                         widgets::menu_body(ui, 190.0);
@@ -1558,6 +1562,10 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             && ui.add_enabled_ui(!subscribing, |ui| pill(ui, if a.subscribed { crate::tr!("ui-subscribed") } else { crate::tr!("ui-subscribe") }, None, false)).inner.clicked()
         {
             acts.push(Action::Subscribe(!a.subscribed));
+        }
+        let page = Target::Artist(id.to_owned());
+        if super::actions::shareable(&page) && widgets::share_pill(ui).clicked() {
+            acts.push(Action::Share(page));
         }
     });
     if !top.is_empty() {
