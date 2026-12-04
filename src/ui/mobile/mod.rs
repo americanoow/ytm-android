@@ -30,6 +30,8 @@ pub(super) struct Mobile {
     np_was_open: bool,
     /// Now playing's sheet has been dragged up to nearly the whole screen.
     sheet_tall: bool,
+    /// The sheet was open last frame.
+    sheet_open: bool,
     /// The panel the sheet showed last, still on it while it slides away.
     last_panel: NpTab,
 }
@@ -75,7 +77,7 @@ fn open_search(app: &mut App) {
     if !matches!(app.page, Page::Search(_)) {
         app.mobile.search_over = Some(app.page.clone());
     }
-    app.search_refocus = true;
+    // The keyboard waits for a tap in the field: it covers half of what there is to see.
 }
 
 fn close_search(app: &mut App) {
@@ -103,8 +105,11 @@ pub(super) fn shell(app: &mut App, ui: &mut Ui, over_np: Option<egui::LayerId>, 
         app.np_tab = NpTab::Art;
     }
     app.mobile.np_was_open = app.np_open;
+    let accent = app.accent_color();
+    ctx.data_mut(|d| d.insert_temp(accent_id(), accent));
     let pages_mode = theme::set_mode(&ctx, bar_light);
-    let fill = shell::bar_fill(app.look(), 0.96);
+    // See-through, so the page's own background goes on under them.
+    let fill = shell::bar_fill(app.look(), 0.45);
     // The first bottom panel is the lowest.
     if nav_shown(app) {
         egui::Panel::bottom("mobile-nav").resizable(false).exact_size(m.bottom_bar).frame(egui::Frame::new().fill(fill)).show_separator_line(false).show(ui, |ui| {
@@ -155,6 +160,25 @@ pub(super) fn shell(app: &mut App, ui: &mut Ui, over_np: Option<egui::LayerId>, 
         // The desktop's id, so a page keeps its scroll when a turned phone becomes a tablet.
         ui.scope_builder(egui::UiBuilder::new().scope_id(egui::Id::unique("main-page")), |ui| pages::page(app, ui, now));
     });
+}
+
+/// The colour a phone's menus and panels are tinted with: the theme's dark or light,
+/// leaning to the accent (the playing cover's, where the theme takes it from there), and
+/// see-through over what's blurred behind it. Opaque enough to read where nothing can be.
+pub(super) fn tint(ctx: &egui::Context, light: bool) -> Color32 {
+    let accent = ctx.data(|d| d.get_temp::<Color32>(accent_id())).unwrap_or(Color32::GRAY);
+    let (base, lean) = if light { (Color32::from_rgb(250, 249, 252), 0.10) } else { (Color32::from_rgb(20, 19, 25), 0.20) };
+    let alpha = if crate::shader::glass_ready() { 0.72 } else { 0.94 };
+    theme::with_alpha(theme::lerp_color(base, accent, lean), alpha)
+}
+
+fn accent_id() -> egui::Id {
+    egui::Id::unique("phone-accent")
+}
+
+/// What's behind `rect`, blurred, as the glass of a menu over it.
+pub(super) fn blur(painter: &egui::Painter, rect: Rect, radius: f32, opacity: f32) {
+    crate::shader::frost(painter, rect, crate::shader::Frost { look: [36.0, 1.5, 1.0], radius, opacity, fade: 0.0 });
 }
 
 /// A square button for a finger: `rect` is the whole target, the glyph `px` in its middle.

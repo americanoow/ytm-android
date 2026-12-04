@@ -50,6 +50,9 @@ pub enum Problem {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     HeadsetOutput,
     NoDevice,
+    /// Android: the microphone hasn't been allowed.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    NoMicrophone,
     NothingPlaying,
     DeviceChanged,
     Offline,

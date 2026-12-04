@@ -1,6 +1,6 @@
-//! Signing in on Android, with the interface of the desktop's `login.rs`: a Google account
-//! in microG, or cookies pasted from a browser. Java asks (SignIn.java); the answer comes
-//! back through `answered`.
+//! Signing in on Android, with the interface of the desktop's `login.rs`: Google's own
+//! page in a web view; Spotify with a cookie pasted from a browser. Java asks
+//! (SignIn.java); the answer comes back through `answered`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -34,28 +34,21 @@ pub fn spawn(site: Site, _: PathBuf, done: impl FnOnce(Outcome) + Send + 'static
     if let Some((_, done)) = previous {
         done(Outcome::Cancelled);
     }
-    let (title, hint, microg) = match site {
-        Site::Google => (crate::tr!("login-youtube"), crate::tr!("android-paste-cookies-hint"), crate::tr!("android-sign-in-microg")),
-        // microG has Google accounts only.
-        Site::Spotify => (crate::tr!("transfer-sign-in-spotify"), crate::tr!("android-paste-spotify-hint"), ""),
-    };
-    crate::android::call_with_strings(
-        "signIn",
-        &[title, microg, crate::tr!("android-paste-cookies"), hint, crate::tr!("android-confirm"), crate::tr!("android-cancel")],
-    );
+    match site {
+        Site::Google => crate::android::call_with_strings("signInGoogle", &[]),
+        Site::Spotify => crate::android::call_with_strings(
+            "signIn",
+            &[crate::tr!("transfer-sign-in-spotify"), crate::tr!("android-paste-cookies"), crate::tr!("android-paste-spotify-hint"), crate::tr!("android-confirm"), crate::tr!("android-cancel")],
+        ),
+    }
 }
 
-/// SignIn.java's answer. 0: canceled, 1: cookies (pasted, or the web session's), 3: an error.
+/// SignIn.java's answer. 0: canceled, 1: cookies (the web session's, or pasted).
 pub(super) fn answered(kind: i32, value: String) {
     let Some((site, done)) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     std::thread::spawn(move || {
         let outcome = match kind {
             1 => pasted(site, &value),
-            3 if value.is_empty() => Outcome::Failed(crate::tr!("android-account-refused").to_owned()),
-            3 => {
-                log::warn!("the account service refused the sign-in: {value}");
-                Outcome::Failed(value)
-            }
             _ => Outcome::Cancelled,
         };
         done(outcome);

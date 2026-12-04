@@ -103,6 +103,11 @@ fn ico_entries(ico: &'static [u8]) -> Vec<(u32, &'static [u8])> {
 }
 
 pub fn load(data_dir: &Path) -> &'static str {
+    // On Android the home screen says which: a build can ship with another one on it.
+    #[cfg(target_os = "android")]
+    if let Some(id) = crate::android::app_icon() {
+        return get(&id).id;
+    }
     let id = std::fs::read_to_string(data_dir.join("app_icon")).unwrap_or_default();
     get(id.trim()).id
 }

@@ -279,6 +279,22 @@ fn sharp(steps: &[[f32; 2]]) -> Vec<[f32; 2]> {
     steps.iter().map(|&[opacity, _]| [opacity, 0.0]).collect()
 }
 
+/// The least opacity of a line around the sung one, and of its unsung words, where they
+/// are to be read.
+const READABLE_LINE: f32 = 0.8;
+const READABLE_UNSUNG: f32 = 0.65;
+
+/// `sharp`, no fainter than reads well where that's asked for.
+fn legible(table: &[[f32; 2]], readable: bool) -> Vec<[f32; 2]> {
+    let mut steps = sharp(table);
+    if readable {
+        for step in &mut steps {
+            step[0] = step[0].max(READABLE_LINE);
+        }
+    }
+    steps
+}
+
 impl Cfg {
     /// The most a line is scaled up: while sung, or under a theme's hover scale.
     fn max_scale(&self) -> f32 {
@@ -344,7 +360,7 @@ impl Cfg {
             rem,
             active: ink.unwrap_or_else(|| theme::with_alpha(crate::preset::paint(&s.sung_color, accent), s.active_alpha)),
             ink,
-            dim_alpha: s.dim_alpha,
+            dim_alpha: if own.readable { s.dim_alpha.max(READABLE_UNSUNG) } else { s.dim_alpha },
             glow: ink.unwrap_or_else(|| crate::preset::paint(&s.glow_color, accent)),
             glow_rem: s.glow_rem,
             scale: s.rest_scale,
@@ -369,11 +385,11 @@ impl Cfg {
             reveal_dim: s.reveal_dim_alpha,
             line_fade: s.line_fade_secs.max(0.01) as f64,
             sung_fade: s.sung_fade,
-            past: sharp(&s.past),
-            upcoming: sharp(&s.upcoming),
-            past_lines: sharp(if s.past_line_synced.is_empty() { &s.past } else { &s.past_line_synced }),
-            upcoming_lines: sharp(if s.upcoming_line_synced.is_empty() { &s.upcoming } else { &s.upcoming_line_synced }),
-            past_dim: s.past_dim_alpha,
+            past: legible(&s.past, own.readable),
+            upcoming: legible(&s.upcoming, own.readable),
+            past_lines: legible(if s.past_line_synced.is_empty() { &s.past } else { &s.past_line_synced }, own.readable),
+            upcoming_lines: legible(if s.upcoming_line_synced.is_empty() { &s.upcoming } else { &s.upcoming_line_synced }, own.readable),
+            past_dim: if own.readable { s.past_dim_alpha.map(|a| a.max(READABLE_UNSUNG)) } else { s.past_dim_alpha },
             past_color: ink.or_else(|| colour(&s.past_color)),
             opacity_t: s.opacity_transition,
             blur_t: s.blur_transition,
@@ -1236,6 +1252,7 @@ struct CfgKey {
     line_padding: Option<u32>,
     ink: Option<Color32>,
     active_row: bool,
+    readable: bool,
     weight: Option<Weight>,
     centered: bool,
     fullscreen: bool,
@@ -1291,11 +1308,14 @@ pub struct Own {
     pub follow: bool,
     /// Light only the row being sung, with its words filling as they are sung (the pill).
     pub active_row: bool,
+    /// Keep the lines around the sung one easy to read, however faint the theme has them
+    /// (a phone's sheet).
+    pub readable: bool,
 }
 
 impl Default for Own {
     fn default() -> Self {
-        Self { scale: 1.0, weight: None, deco_scale: 1.0, size: None, anchor: None, padding: None, ink: None, follow: false, active_row: false }
+        Self { scale: 1.0, weight: None, deco_scale: 1.0, size: None, anchor: None, padding: None, ink: None, follow: false, active_row: false, readable: false }
     }
 }
 
@@ -1358,6 +1378,7 @@ impl View {
             line_padding: f.own.padding.map(f32::to_bits),
             ink: f.own.ink,
             active_row: f.own.active_row,
+            readable: f.own.readable,
             weight: f.own.weight,
             centered: f.centered,
             fullscreen: f.fullscreen,

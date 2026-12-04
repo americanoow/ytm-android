@@ -1982,7 +1982,7 @@ impl CoverClip {
 
 /// The animated cover's latest frame, and how far it has faded in. Keeps the clip in step
 /// with the song.
-fn cover_clip(app: &mut App, ctx: &egui::Context, track: &crate::model::Track, px: u32, now: f64) -> Option<(egui::TextureHandle, f32)> {
+pub(super) fn cover_clip(app: &mut App, ctx: &egui::Context, track: &crate::model::Track, px: u32, now: f64) -> Option<(egui::TextureHandle, f32)> {
     if !app.animated_covers {
         app.drop_cover_clip(now);
         return None;
@@ -2200,10 +2200,14 @@ fn decorations<'a>(
     (roman, trans)
 }
 
+/// Whether a second singer takes turns in these lyrics.
+fn duet(lyrics: &Lyrics) -> bool {
+    lyrics.lines.iter().any(|l| matches!(l.agent.as_deref(), Some("v2" | "v3")))
+}
+
 fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now: f64, narrow: bool) {
     let style = app.lyric_prefs.style(app.look());
     let accent = app.accent_color();
-    let centered = narrow;
     let playing = app.playing();
     // Audible position: the device plays what the player hands it a buffer later.
     let pos = app.audio.status.position_smooth().as_secs_f64() - app.audio.status.lyric_latency().as_secs_f64();
@@ -2227,7 +2231,11 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
         trans.hash(&mut h);
         h.finish()
     };
-    let own = karaoke::Own { scale: app.lyric_prefs.text_scale, weight: app.lyric_prefs.weight, deco_scale: app.lyric_prefs.deco_scale, size: None, anchor: None, padding: None, ink: None, follow: false, active_row: false };
+    // On a phone more of what's coming is on show, and all of it readable.
+    let phone = super::mobile::sheet::phone(ui.ctx());
+    // A duet there gives up the centre: a singer on each side, as on a wide window.
+    let centered = narrow && !(phone && style.agent_align != crate::preset::AgentAlign::Same && duet(lyrics));
+    let own = karaoke::Own { scale: app.lyric_prefs.text_scale, weight: app.lyric_prefs.weight, deco_scale: app.lyric_prefs.deco_scale, size: None, anchor: phone.then_some(0.3), padding: None, ink: None, follow: false, active_row: false, readable: phone };
     let fullscreen = app.fullscreen;
     let glass_chip = app.look().app.glass.instrumental;
     let quick_scroll = app.quick_lyric_scroll;

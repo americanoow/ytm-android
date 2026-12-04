@@ -339,6 +339,8 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(icon))));
         }
         crate::appicon::sync_shortcuts(id, self.backend.data_dir());
+        #[cfg(target_os = "android")]
+        crate::android::call_with_strings("setAppIcon", &[id]);
         // `tray_window` makes it again with the new icon.
         self.tray = None;
         log::info!("app icon: {id}");

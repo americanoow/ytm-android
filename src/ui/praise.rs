@@ -1,6 +1,6 @@
 //! Cheerful lines about whoever ported the app to touch screens: a card on the main pages
-//! and a line over now playing's cover. They change by the day; a tap brings the next.
-//! On a desktop there are none.
+//! and a line over now playing's cover, now and then. They change by the day; a tap brings
+//! the next. On a desktop there are none.
 
 use egui::{Align2, Color32, Id, Rect, Sense, Ui, pos2, vec2};
 
@@ -9,6 +9,10 @@ use super::{App, form};
 use crate::theme::{self, icon};
 
 const COUNT: usize = 12;
+/// A card is up every other spell of this long.
+const SPELL_SECS: u64 = 300;
+/// A cover has a line on one song in this many.
+const SONGS: u64 = 2;
 
 fn text(i: usize) -> &'static str {
     match i % COUNT {
@@ -31,9 +35,26 @@ fn turn() -> Id {
     Id::unique("praise-turn")
 }
 
+fn secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Whether the card at `place` is up at `secs`: every other spell, neighbours taking turns.
+fn card_due(secs: u64, place: usize) -> bool {
+    (secs / SPELL_SECS + place as u64).is_multiple_of(2)
+}
+
+/// Whether the song `id` gets a line over its cover.
+pub(super) fn cover_due(id: &str) -> bool {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hash);
+    hash.finish().is_multiple_of(SONGS)
+}
+
 /// The line `place` shows now. Places are apart, so two don't say the same.
 fn now_at(ctx: &egui::Context, place: usize) -> &'static str {
-    let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+    let day = secs() / 86_400;
     let tapped = ctx.data(|d| d.get_temp::<usize>(turn())).unwrap_or_default();
     text((day as usize).wrapping_add(tapped).wrapping_add(place * 5))
 }
@@ -46,7 +67,7 @@ fn next(ctx: &egui::Context) {
 /// A tinted card with a line, as wide as the page. `place`: a number of its own for each
 /// spot it's shown.
 pub(super) fn card(app: &App, ui: &mut Ui, place: usize) {
-    if form::metrics(ui.ctx()).is_none() {
+    if form::metrics(ui.ctx()).is_none() || !card_due(secs(), place) {
         return;
     }
     const ICON: f32 = 52.0;
@@ -67,9 +88,9 @@ pub(super) fn card(app: &App, ui: &mut Ui, place: usize) {
     ui.add_space(8.0);
 }
 
-/// A line on its own, centred in `room`, if it fits there.
-pub(super) fn over_cover(ui: &mut Ui, room: Rect, place: usize) {
-    if room.height() < 40.0 {
+/// A line on its own, centred in `room`, if it fits there and `song` is one that gets it.
+pub(super) fn over_cover(ui: &mut Ui, room: Rect, place: usize, song: &str) {
+    if room.height() < 40.0 || !cover_due(song) {
         return;
     }
     let line = now_at(ui.ctx(), place);
@@ -90,6 +111,17 @@ pub(super) fn over_cover(ui: &mut Ui, room: Rect, place: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lines_show_now_and_then() {
+        // Every other spell, and half the places at any time.
+        for spell in 0..4 {
+            assert_eq!((0..4).filter(|p| card_due(spell * SPELL_SECS, *p)).count(), 2);
+        }
+        assert_eq!((0..6).filter(|s| card_due(s * SPELL_SECS, 2)).count(), 3);
+        let songs = (0..600).filter(|i| cover_due(&format!("song-{i}"))).count();
+        assert!((220..380).contains(&songs), "{songs}");
+    }
 
     #[test]
     fn every_line_is_its_own() {

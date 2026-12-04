@@ -23,6 +23,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.InputStream;
@@ -48,6 +50,8 @@ public class PlaybackService extends Service {
     private static boolean starting;
     private static String title = "", artist = "", album = "", cover = "";
     private static long duration, position;
+    /** When `position` was the position: the system counts on from there while playing. */
+    private static long positionAt;
     private static int state = STOPPED;
     private static Bitmap art;
 
@@ -87,6 +91,7 @@ public class PlaybackService extends Service {
     static void state(Context context, int newState, long millis) {
         state = newState;
         position = millis;
+        positionAt = SystemClock.elapsedRealtime();
         if (running != null) {
             running.show();
         } else if (newState == PLAYING && !starting) {
@@ -134,6 +139,7 @@ public class PlaybackService extends Service {
         NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
         session = new MediaSession(this, TAG);
+        session.setSessionActivity(player());
         session.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
@@ -226,7 +232,9 @@ public class PlaybackService extends Service {
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                         | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                         | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP)
-                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, position, playing ? 1f : 0f)
+                // Stamped with when it was read: this is also redrawn for a new cover or a
+                // button, long after, which mustn't wind the progress bar back.
+                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, position, playing ? 1f : 0f, positionAt)
                 .build());
         if (playing) {
             wake.acquire();
@@ -241,12 +249,11 @@ public class PlaybackService extends Service {
 
     private Notification notification() {
         boolean playing = state == PLAYING;
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title)
                 .setContentText(artist)
-                .setContentIntent(open)
+                .setContentIntent(player())
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -260,6 +267,12 @@ public class PlaybackService extends Service {
         return builder.build();
     }
 
+    /** What a tap on the notification or media panel opens: the app, on Now playing. */
+    private PendingIntent player() {
+        Intent intent = new Intent(this, MainActivity.class).putExtra(MainActivity.PLAYER, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
     private Notification.Action action(int icon, int button) {
         Intent intent = new Intent(this, PlaybackService.class).putExtra("button", button);
         PendingIntent send = PendingIntent.getService(this, button + 1, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -268,7 +281,11 @@ public class PlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent root) {
+        // Swiped away from the recent apps: the music goes with it. The audio and the one
+        // event loop belong to the process, so the whole of it ends.
+        stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+        Process.killProcess(Process.myPid());
     }
 
     @Override

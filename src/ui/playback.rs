@@ -1013,6 +1013,17 @@ impl App {
         }
     }
 
+    /// The song before, however far into this one: a swipe asks for another song, where
+    /// the previous button first starts this one over.
+    pub(super) fn prev_song(&mut self) {
+        if self.jam.guest() {
+            return jam::request(self, crate::jam::Cmd::Prev);
+        }
+        if self.queue.back() {
+            self.play_current();
+        }
+    }
+
     pub(super) fn seek_to(&mut self, at: Duration) {
         self.seek_wheel_seeked(at.as_secs_f32());
         if self.resume_at.is_some() {

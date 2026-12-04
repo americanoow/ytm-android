@@ -41,17 +41,9 @@ phones, turn off Auto Blocker (Settings › Security and privacy) if it refuses.
 
 ## Signing in
 
-**Sign in** offers two ways.
+**Sign in** opens Google's own sign-in page in a web view, where you give the account, its
+password and any second step. Once YouTube Music loads, the app keeps that session's
+cookies in its private folder and clears the view. Google can refuse sign-ins from a web
+view at any time. Moving playlists from Spotify asks for its `sp_dc` cookie, pasted from a
+browser: it's as good as the password, so don't send it through anything you don't trust.
 
-**Use a microG account** picks a Google account that the phone's account service (microG)
-holds and asks it for a web session, under the app's own name. Google's sign-in page
-opens in a web view, where it may ask for the password and a second step; once YouTube
-Music loads, the app keeps that session's cookies and clears the view. Google can refuse
-this at any time.
-
-**Pasting cookies** works too: the `Cookie` header of a request to `music.youtube.com`
-from a signed-in desktop browser (developer tools, Network tab), or a `cookies.txt`
-export. They are as good as the password: don't send them through anything you don't
-trust.
-
-Either way the session is kept in the app's private folder.

@@ -12,9 +12,16 @@ impl App {
         self.backend.report_error(crate::tr!("android-no-file-picker").to_owned());
     }
 
+    /// Open the system's picture picker for a playlist's new picture, made a cover as on
+    /// the desktop and marked with the playlist it's for.
     #[cfg(target_os = "android")]
-    pub(super) fn pick_cover(&self, _: &egui::Context, _: String) {
-        self.backend.report_error(crate::tr!("android-no-file-picker").to_owned());
+    pub(super) fn pick_cover(&self, ctx: &egui::Context, playlist: String) {
+        let (slot, ctx) = (self.picked_cover.clone(), ctx.clone());
+        crate::android::pick_picture(move |bytes| {
+            let cover = bytes.ok_or_else(|| anyhow::anyhow!("couldn't read the picture")).and_then(|b| crate::art::playlist_cover(&b));
+            *slot.lock().unwrap() = Some((playlist, cover));
+            ctx.request_repaint();
+        });
     }
 
     /// Open the system file picker for songs to upload; it runs on its own thread.

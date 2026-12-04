@@ -20,7 +20,7 @@ bloco: do mais útil para o menos.
 
 | Item | Hoje | Caminho sugerido |
 | --- | --- | --- |
-| Login | Conta do microG (a página do Google abre numa `WebView` e pede a senha) ou colar cookies de um navegador | Entrar sem digitar a senha (linha abaixo) |
+| Login | A página do Google numa `WebView`, onde se digita a conta e a senha | Entrar sem digitar a senha (linha abaixo) |
 | Conta do aparelho sem senha | O token OAuth é recusado (`UNREGISTERED_ON_API_CONSOLE`) e o endereço de sessão web (`weblogin`) ainda leva à página de senha do Google. O app **não** imita a assinatura do YouTube Music | Só com um caminho que o Google ou o microG aceitem para este app |
 | Guarda dos cookies | Arquivo na pasta privada do app (`vault.rs`) | Cifrar com uma chave do Android Keystore |
 | Login do Spotify (transferência) | Colar o cookie `sp_dc` | Mesma WebView |
@@ -31,7 +31,7 @@ bloco: do mais útil para o menos.
 | --- | --- | --- |
 | Segundo plano | Serviço em primeiro plano; a lógica roda sem janela (patch em `vendor/eframe`) | Mover a fila para fora da interface, para não depender do laço do eframe. Testar com a economia de bateria da Samsung |
 | Fallback do yt-dlp | Não existe no Android (nem o Node baixado por `node.rs`) | Embutir yt-dlp via Chaquopy, ou depender só dos clientes InnerTube + QuickJS |
-| Verificação das letras (Turnstile) | Indisponível; essa fonte de letras falha | A mesma WebView do login |
+| Verificação das letras (Turnstile) | A página da própria API numa WebView (`LyricsCheck.java`), visível só se a Cloudflare pedir um toque | Conferida num Galaxy A55 |
 | Saída de áudio | A do sistema | `MediaRouter` para escolher a saída |
 | Equalizador do sistema | Só o equalizador do app | Anunciar a sessão de áudio (`ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION`) para o SoundAlive |
 | Vídeos | Decodificados na CPU (openh264) | `MediaCodec`, que gasta bem menos bateria |
@@ -44,7 +44,7 @@ bloco: do mais útil para o menos.
 | Chromecast | `Channel::open` falha no Android | Usar rustls aceitando o certificado do aparelho, ou o Cast SDK; a busca mDNS precisa de `MulticastLock` |
 | AirPlay | Compila, não testado | `MulticastLock` para a descoberta |
 | Android Auto, widget | Não há | `MediaBrowserService` (ou Media3 `MediaLibraryService`) e um `AppWidgetProvider` |
-| Reconhecer música | Não grava no Android | `AudioPlaybackCapture` (com permissão do usuário) ou microfone |
+| Reconhecer música | Ouve pelo microfone (pede a permissão no primeiro uso) | `AudioPlaybackCapture`, para ouvir o que o próprio celular toca |
 | Last.fm, ListenBrainz, Jam | Compilam, não testados | Testar; Jam precisa de um filtro de intent para `ytm-rs://` |
 | Discord | Não há IPC no Android | Sem equivalente |
 | Notificação "tocando agora" opcional, atalhos globais, bandeja, iniciar com o sistema | Os ajustes ainda aparecem, sem efeito | Esconder em `ui/integrations.rs` e `ui/hotkeys.rs`; botões de fone já funcionam pela `MediaSession` |
@@ -54,7 +54,7 @@ bloco: do mais útil para o menos.
 | Item | Hoje | Caminho sugerido |
 | --- | --- | --- |
 | Downloads | Na pasta privada do app; somem ao desinstalar | `MediaStore` (pasta Música) |
-| Escolher pasta, enviar músicas, capa de playlist | Avisam que não há seletor de arquivos | Storage Access Framework (`ACTION_OPEN_DOCUMENT`) |
+| Escolher pasta, enviar músicas | Avisam que não há seletor de arquivos (a capa de playlist já usa o seletor de fotos) | Storage Access Framework (`ACTION_OPEN_DOCUMENT`) |
 | Temas e fontes importados | Sem seletor | O mesmo SAF |
 
 ## Distribuição

@@ -59,10 +59,7 @@ palette-search = Search pages, settings, playlists and actions
 palette-search-for = Search for “{ $query }”
 
 ### Android
-android-sign-in-microg = Use a microG account
-android-account-refused = Google didn’t give this app access to that account. Paste cookies instead.
 android-paste-cookies = Paste cookies
-android-paste-cookies-hint = The Cookie header from music.youtube.com, or a cookies.txt file
 android-paste-spotify-hint = The sp_dc cookie from open.spotify.com
 android-cookies-missing = No signed-in session in that text
 android-confirm = Sign in
@@ -71,14 +68,15 @@ android-no-file-picker = Choosing files isn't available on Android yet
 
 ### Lines about the Android port’s author
 praise-handsome = Have you stopped to think how good-looking Juan is today?
-praise-better-song = This song sounds better because Juan made the port.
+praise-better-song = Beauty alert: thinking of Juan improves any chorus.
 praise-reminder = Reminder of the day: compliment Juan.
 praise-studies = Studies show everyone listening here admires Juan. Source: Juan.
 praise-woke-up = Juan woke up and the day got better looking.
 praise-careful = Careful: Juan’s good looks may cause repeat plays.
 praise-talent = If talent had a volume knob, Juan’s would be all the way up.
-praise-thanks = From desktop to Android, in style. Thanks, Juan!
+praise-thanks = There’s no skip button for Juan’s charm.
 praise-soundtrack = Turn it up: Juan deserves a soundtrack.
 praise-gorgeous = Juan is 100% gorgeous today. Tomorrow, 110%.
 praise-taste = Good playlist, good taste. Almost as good as Juan.
 praise-legend = americanoow: one name, one legend.
+android-downloading = Downloading songs

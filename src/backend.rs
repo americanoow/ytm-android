@@ -914,6 +914,9 @@ impl DownloadQueue {
     /// Every run as it stands; a finished one is listed this once.
     fn snapshot(&mut self) -> Resp {
         let runs = self.runs.clone();
+        // Android keeps the process going in the background while there are songs to go.
+        #[cfg(target_os = "android")]
+        crate::android::download_runs(runs.iter().map(|r| r.done.min(r.total)).sum(), runs.iter().map(|r| r.total).sum());
         self.runs.retain(|r| !r.finished());
         Resp::Downloads(runs)
     }
@@ -1645,6 +1648,8 @@ impl Backend {
                     Resp::PlayQueue { target, title, tracks }
                 }
                 Req::Download { track: t, for_video } => {
+                    #[cfg(target_os = "android")]
+                    let _going = crate::android::downloading_song();
                     let (path, _) = self.download(&t, for_video, false, None).await?;
                     // Its lyrics too, for offline; the download is done without waiting for them.
                     let (this, song) = (self.clone(), t.clone());

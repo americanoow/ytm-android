@@ -127,8 +127,8 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSGeometry", "NSObjCRuntime", "NSProcessInfo", "NSString", "NSUserDefaults"] }
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-# Recognize song: recording what plays (capture.rs). Newer than rodio's own cpal, for its
+[target.'cfg(any(windows, target_os = "macos", target_os = "android"))'.dependencies]
+# Recognize song: recording what plays, or Android's microphone (capture.rs). Newer than rodio's own cpal, for its
 # fixed macOS tap (cpal#1123).
 cpal = "0.18.2"
 
@@ -183,6 +183,7 @@ winresource = "0.1.31"
 # full window's size doesn't constrain where the mini player can go.
 # It also hears the X11 settings that come after it connects, and takes the cursor size
 # from them (#326): see the ytm-rs notes in vendor/winit/src/platform_impl/linux/x11/xdisplay.rs.
+# winit's Android loop hears user events while paused (vendor/winit/src/platform_impl/android).
 # eframe running the app's logic while Android has it suspended, so the queue goes on
 # with the screen off: see the ytm-rs notes in vendor/eframe/src/native/glow_integration.rs.
 [patch.crates-io]

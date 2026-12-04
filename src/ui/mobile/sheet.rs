@@ -18,12 +18,14 @@ pub fn place<'a>(popup: Popup<'a>, ctx: &egui::Context) -> Popup<'a> {
         return popup;
     }
     let screen = ctx.content_rect();
-    popup.anchor(PopupAnchor::Position(pos2(screen.center().x, screen.bottom() - MARGIN))).align(RectAlign::TOP).align_alternatives(&[]).gap(0.0)
+    let frame = theme::menu_frame(&ctx.global_style()).fill(super::tint(ctx, theme::light()));
+    popup.anchor(PopupAnchor::Position(pos2(screen.center().x, screen.bottom() - MARGIN))).align(RectAlign::TOP).align_alternatives(&[]).gap(0.0).frame(frame)
 }
 
 /// The dimmed page behind an open sheet. It takes the tap that closes the sheet, which
 /// would otherwise also press whatever lay under the finger.
-pub fn scrim(ctx: &egui::Context) {
+/// `menu`: where the sheet was last frame, blurred behind it.
+pub fn scrim(ctx: &egui::Context, menu: Option<egui::Rect>) {
     if !phone(ctx) {
         return;
     }
@@ -31,6 +33,9 @@ pub fn scrim(ctx: &egui::Context) {
     let area = egui::Area::new(egui::Id::unique("sheet-scrim")).order(egui::Order::Middle).fixed_pos(screen.min).constrain(false).show(ctx, |ui| {
         ui.allocate_rect(screen, Sense::click_and_drag());
         ui.painter().rect_filled(screen, 0.0, theme::shade(0.45));
+        if let Some(menu) = menu {
+            super::blur(ui.painter(), menu, 12.0, 1.0);
+        }
     });
     ctx.move_to_top(area.response.layer_id);
 }

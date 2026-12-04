@@ -324,7 +324,13 @@ impl<T: 'static> EventLoop<T> {
 
         // Empty the user event buffer
         {
-            while let Ok(event) = self.user_events_receiver.try_recv() {
+            // ytm-rs: only what's there now. Handling one can send the next (the app's logic
+            // runs from it while suspended, and asks to run again), and a loop that never
+            // runs dry never gets back to Android's own events: the activity's thread waits
+            // on them, and the screen comes back black. What's new waits for the next turn.
+            let events: Vec<T> =
+                std::iter::from_fn(|| self.user_events_receiver.try_recv().ok()).collect();
+            for event in events {
                 callback(crate::event::Event::UserEvent(event), self.window_target());
             }
         }
@@ -548,8 +554,10 @@ impl<T: 'static> EventLoop<T> {
 
         self.pending_redraw |= self.redraw_flag.get_and_reset();
 
+        // ytm-rs: user events are work while paused too: they're how the app's logic hears
+        // of media buttons and finished songs with no window.
         timeout =
-            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {
+            if (self.running && self.pending_redraw) || self.user_events_receiver.has_incoming() {
                 // If we already have work to do then we don't want to block on the next poll
                 Some(Duration::ZERO)
             } else {
@@ -577,10 +585,10 @@ impl<T: 'static> EventLoop<T> {
                     //
                     // For now, user_events and redraw_requests are the only reasons to expect
                     // a wake up here so we can ignore the wake up if there are no events/requests.
-                    // We also ignore wake ups while suspended.
+                    // ytm-rs: while suspended only redraws are ignored, not user events.
                     self.pending_redraw |= self.redraw_flag.get_and_reset();
-                    if !self.running
-                        || (!self.pending_redraw && !self.user_events_receiver.has_incoming())
+                    if !(self.running && self.pending_redraw)
+                        && !self.user_events_receiver.has_incoming()
                     {
                         return;
                     }

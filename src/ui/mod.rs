@@ -2081,6 +2081,13 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.shortcuts(&ctx);
+        // A tap on the media notification: straight to the player.
+        #[cfg(target_os = "android")]
+        if self.current().is_some() && crate::android::take_open_player() {
+            self.np_open = true;
+            self.np_tab = NpTab::Art;
+            self.settings_open = false;
+        }
         // Full screen is now playing's: whatever closes it (L, a link to a page, the queue
         // emptied under it) leaves full screen too, or the window would stay full screen
         // with nothing in it (#239).
@@ -2678,6 +2685,11 @@ const VIDEO_QUALITIES: [u32; 4] = [1080, 720, 480, 360];
 /// run at the screen's rate.
 fn frame_pace(raw: &egui::RawInput, full_rate: bool) {
     use egui::Event as E;
+    // A phone's frames are paced by its screen's vsync. Held to 60 here, a coasting list
+    // (no input while it coasts) stuttered, and never ran at a faster screen's rate.
+    if cfg!(target_os = "android") {
+        return;
+    }
     struct State {
         last: Option<std::time::Instant>,
         geometry: Option<(Option<egui::Rect>, Option<egui::Rect>)>,

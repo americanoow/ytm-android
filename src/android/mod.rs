@@ -95,9 +95,94 @@ pub fn call_with_strings(method: &str, args: &[&str]) {
     });
 }
 
+type Picked = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
+
+/// Who asked for a picture.
+static PICKING: Mutex<Option<Picked>> = Mutex::new(None);
+
+/// Asks the listener for a picture off the phone; `done` gets it as a JPEG, or `None` when
+/// it couldn't be read, on a thread of its own. Nothing is called when none is picked.
+pub fn pick_picture(done: impl FnOnce(Option<Vec<u8>>) + Send + 'static) {
+    *PICKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(done));
+    call_with_strings("pickPicture", &[]);
+}
+
+/// MainActivity's picture, `null` when it couldn't be read.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativePicture<'a>(env: JNIEnv<'a>, _: JClass<'a>, jpeg: jni::objects::JByteArray<'a>) {
+    let bytes = (!jpeg.is_null()).then(|| env.convert_byte_array(&jpeg).ok()).flatten();
+    if let Some(done) = PICKING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        std::thread::spawn(move || done(bytes));
+    }
+}
+
+/// Single songs downloading, and the lists' songs done and in all.
+static DOWNLOADS: Mutex<(usize, usize, usize)> = Mutex::new((0, 0, 0));
+
+/// The lists being downloaded stand at `done` songs of `total`.
+pub fn download_runs(done: usize, total: usize) {
+    downloads(|d| (d.1, d.2) = (done, total));
+}
+
+/// A song downloading on its own, until this is dropped.
+pub struct DownloadingSong;
+
+pub fn downloading_song() -> DownloadingSong {
+    downloads(|d| d.0 += 1);
+    DownloadingSong
+}
+
+impl Drop for DownloadingSong {
+    fn drop(&mut self) {
+        downloads(|d| d.0 -= 1);
+    }
+}
+
+/// Tells DownloadService.java, whose notification keeps the app at it in the background.
+fn downloads(change: impl FnOnce(&mut (usize, usize, usize))) {
+    // Held through the call, so Java hears the changes in the order they were made.
+    let mut d = DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
+    change(&mut d);
+    let (singles, done, total) = *d;
+    with_activity(|env, activity| {
+        let title = env.new_string(crate::tr!("android-downloading"))?;
+        env.call_method(activity, "downloads", "(Ljava/lang/String;II)V", &[JValue::Object(&title), JValue::Int(done as i32), JValue::Int((total + singles) as i32)])?;
+        Ok(())
+    });
+}
+
+/// Whether the app may use the microphone; asks the listener when it may not.
+pub fn microphone() -> bool {
+    let mut allowed = false;
+    with_activity(|env, activity| {
+        allowed = env.call_method(activity, "microphone", "()Z", &[])?.z()?;
+        Ok(())
+    });
+    allowed
+}
+
+/// The id of the app's icon on the home screen (src/appicon.rs).
+pub fn app_icon() -> Option<String> {
+    let mut id = None;
+    with_activity(|env, activity| {
+        let value = env.call_method(activity, "appIcon", "()Ljava/lang/String;", &[])?.l()?;
+        if !value.is_null() {
+            id = Some(env.get_string(&JString::from(value))?.into());
+        }
+        Ok(())
+    });
+    id
+}
+
+/// How far a finger may move and still be tapping, points: about what Android allows.
+const TOUCH_SLOP: f32 = 8.0;
+
 /// Before each frame: what was typed, the room the system takes from the window, and the
 /// keyboard shown while a text field has the focus.
 pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
+    // A finger rolls as it taps: egui's room for a click is a mouse's, and a tap that went
+    // past it was taken for a drag and opened nothing.
+    ctx.options_mut(|o| o.input_options.max_click_dist = TOUCH_SLOP);
     raw.events.append(&mut TYPED.lock().unwrap_or_else(|e| e.into_inner()));
     let scale = raw.viewport().native_pixels_per_point.unwrap_or_else(|| ctx.pixels_per_point()) * ctx.zoom_factor();
     let [left, top, right, bottom] = INSETS.lock().unwrap_or_else(|e| e.into_inner()).map(|v| v as f32 / scale.max(0.1));
@@ -154,6 +239,20 @@ pub fn leave() {
     });
 }
 
+static OPEN_PLAYER: AtomicBool = AtomicBool::new(false);
+
+/// A tap on the media notification or panel.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeOpenPlayer<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
+    OPEN_PLAYER.store(true, Ordering::Relaxed);
+    wake();
+}
+
+/// Whether Now playing was asked for since the last call.
+pub fn take_open_player() -> bool {
+    OPEN_PLAYER.swap(false, Ordering::Relaxed)
+}
+
 /// The system's back button or gesture, which the UI decides the meaning of.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeBack<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
@@ -163,6 +262,12 @@ extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeBack<'a>(
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_grapedjuice_ytmrs_PlaybackService_nativeMedia<'a>(_: JNIEnv<'a>, _: JClass<'a>, code: jint, millis: jlong) {
     controls::event(code, millis);
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_LyricsCheck_nativeLyricsCheck<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, message: JString<'a>) {
+    let message = string(&mut env, &message);
+    crate::turnstile::message(message);
 }
 
 #[unsafe(no_mangle)]

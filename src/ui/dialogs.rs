@@ -533,7 +533,9 @@ pub(super) fn search_field(ui: &mut Ui, query: &mut String, height: f32) -> bool
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(inner.width()),
     );
-    if ui.memory(|m| m.focused().is_none()) {
+    // Ready to type with a keyboard at hand; on a touch screen it waits for a tap, as
+    // the on-screen one would cover the playlists.
+    if super::form::metrics(ui.ctx()).is_none() && ui.memory(|m| m.focused().is_none()) {
         edit.request_focus();
     }
     edit.changed()

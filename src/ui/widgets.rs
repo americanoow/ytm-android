@@ -11,7 +11,11 @@ use crate::ytm::SongRating;
 /// The pointer is over `resp` with no other layer on top there. egui's own `contains_pointer`
 /// looks past the edge of a thin target on a higher layer (the progress line's, just above
 /// the player bar), so whatever's under it would light up as if pointed at.
+/// Nor while a finger drags something else: what a list scrolls under it isn't pointed at.
 pub fn pointer_on(resp: &Response) -> bool {
+    if least_target(&resp.ctx) > 0.0 && resp.ctx.dragged_id().is_some_and(|d| d != resp.id) {
+        return false;
+    }
     resp.contains_pointer() && resp.ctx.input(|i| i.pointer.latest_pos()).and_then(|p| resp.ctx.layer_id_at(p)).is_none_or(|l| l == resp.layer_id)
 }
 
@@ -1096,7 +1100,7 @@ fn popup_extras(ctx: &egui::Context, id: egui::Id) {
         ctx.data_mut(|d| d.remove::<f64>(opened));
         return;
     }
-    super::mobile::sheet::scrim(ctx);
+    super::mobile::sheet::scrim(ctx, ctx.memory(|m| m.area_rect(id)));
     let look = &crate::preset::active().app;
     let now = ctx.input(|i| i.time);
     let since = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(opened, || now));
@@ -2167,22 +2171,48 @@ pub(super) enum ShelfDrag {
     Coast(f32),
 }
 
+fn list_note(layer: egui::LayerId) -> egui::Id {
+    egui::Id::unique(("finger-list", layer))
+}
+
+/// Notes the list up and down on `layer` (its `ScrollAreaOutput::id`), which a finger
+/// going that way on a row of covers is handed to.
+pub fn note_list(ctx: &egui::Context, layer: egui::LayerId, list: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(list_note(layer), list));
+}
+
+/// What dragging the noted list under the finger goes by, if it came down on one.
+fn list_under(ui: &Ui) -> Option<egui::Id> {
+    let list: egui::Id = ui.ctx().data(|d| d.get_temp(list_note(ui.layer_id())))?;
+    let drag = list.with("area");
+    let from = ui.input(|i| i.pointer.press_origin())?;
+    ui.ctx().read_response(drag).filter(|r| r.rect.contains(from)).map(|_| drag)
+}
+
 /// A drag on a shelf. A finger, once it has gone a few points, scrolls only the way it
 /// started for the rest of it, as phones and browsers do with a scroller inside a page:
-/// the shelf sideways, the page up and down. The mouse's left button drags the shelf
+/// the shelf sideways, the page up and down (its own list takes the drag over). The mouse's left button drags the shelf
 /// sideways only, once it has gone too far for a click. Let go, and it coasts on.
 pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfDrag {
     use egui::style::ScrollAnimation;
-    /// How far a drag goes before it counts (and before its direction does), points.
-    const LOCK: f32 = 6.0;
+    // How far a drag goes before it counts (and before its direction does): as far as
+    // still counts as a click.
+    let lock = ui.ctx().options(|o| o.input_options.max_click_dist);
     /// How much of the speed at letting go it coasts on: points per point/second.
-    const COAST: f32 = 0.3;
+    // Further on a phone, as its lists do.
+    const COAST: f32 = if cfg!(target_os = "android") { 0.5 } else { 0.3 };
     let (mut moved, mut axis, mut finger): (Vec2, Option<usize>, bool) = ui.ctx().data(|d| d.get_temp(state_id)).unwrap_or((Vec2::ZERO, None, false));
     if resp.drag_started() {
         // Told once: the frame a finger lifts has no touches left in it.
         (moved, axis, finger) = (Vec2::ZERO, None, ui.input(|i| i.any_touches()));
+        if finger {
+            // A finger down stops the page where it's gliding, as on the page itself. The
+            // least of a move does it.
+            ui.scroll_with_delta_animation(vec2(0.0, 0.01), ScrollAnimation::none());
+        }
     }
     let mut out = ShelfDrag::Idle;
+    let mut handed = false;
     if resp.dragged_by(egui::PointerButton::Primary) {
         // From the press on: the pointer's own delta would count a move made just before it.
         let delta = if resp.drag_started() { resp.total_drag_delta().unwrap_or_default() } else { resp.drag_delta() };
@@ -2190,7 +2220,7 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
         let step = match axis {
             Some(_) => delta,
             // Locked now, past what still counts as a click: what it went before counts too.
-            None if moved.length() > LOCK => {
+            None if moved.length() > lock => {
                 axis = Some(usize::from(finger && moved.y.abs() >= moved.x.abs()));
                 moved
             }
@@ -2201,7 +2231,16 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 out = ShelfDrag::Move(step.x);
             }
-            Some(_) => ui.scroll_with_delta_animation(vec2(0.0, step.y), ScrollAnimation::none()),
+            Some(_) => match finger.then(|| list_under(ui)).flatten() {
+                // The list follows the finger from here, and glides on when let go with its
+                // own physics. Moved from here instead, it eased off and back on again,
+                // as if something held it.
+                Some(list) => {
+                    ui.ctx().set_dragged_id(list);
+                    handed = true;
+                }
+                None => ui.scroll_with_delta_animation(vec2(0.0, step.y), ScrollAnimation::none()),
+            },
             None => {}
         }
     }
@@ -2218,6 +2257,10 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
                 ui.scroll_with_delta_animation(vec2(0.0, speed), ScrollAnimation::duration(theme::secs(0.6) as f32));
             }
         }
+        (moved, axis) = (Vec2::ZERO, None);
+    }
+    // Nothing more to do here with a drag the list has.
+    if handed {
         (moved, axis) = (Vec2::ZERO, None);
     }
     ui.ctx().data_mut(|d| d.insert_temp(state_id, (moved, axis, finger)));
@@ -2881,5 +2924,50 @@ mod go_to_album_tests {
     fn without_an_album_there_is_no_go_to_album() {
         let t = Track { id: "F9apex1lPEw".into(), video: true, ..Default::default() };
         assert_eq!(go_to_album(&t, None), None);
+    }
+}
+
+#[cfg(test)]
+mod finger_list_tests {
+    use super::*;
+    use egui::{Event, PointerButton, Pos2, RawInput, TouchDeviceId, TouchId, TouchPhase};
+
+    /// Where a page with a row of covers has scrolled to, as a finger flicks up on the row
+    /// and lets go: as it lifts, and a while later.
+    fn flick() -> (f32, f32) {
+        let ctx = egui::Context::default();
+        let touch = |phase, pos| Event::Touch { device_id: TouchDeviceId(1), id: TouchId(1), phase, pos, force: None };
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let (mut offsets, y) = (Vec::new(), |i: usize| 400.0 - 30.0 * i as f32);
+        for i in 0..80 {
+            let events = match i {
+                0 | 1 => vec![],
+                2 => vec![touch(TouchPhase::Start, pos2(200.0, y(0))), Event::PointerMoved(pos2(200.0, y(0))), button(pos2(200.0, y(0)), true)],
+                3..=9 => vec![touch(TouchPhase::Move, pos2(200.0, y(i - 2))), Event::PointerMoved(pos2(200.0, y(i - 2)))],
+                10 => vec![touch(TouchPhase::End, pos2(200.0, y(7))), button(pos2(200.0, y(7)), false), Event::PointerGone],
+                _ => vec![],
+            };
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 600.0))), time: Some(i as f64 / 120.0), predicted_dt: 1.0 / 120.0, events, ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let list = egui::ScrollArea::vertical().id_salt("page").auto_shrink(false).show(ui, |ui| {
+                    let (row, _) = ui.allocate_exact_size(vec2(380.0, 500.0), Sense::hover());
+                    let resp = ui.interact(row, egui::Id::unique("row"), Sense::DRAG);
+                    shelf_drag(ui, &resp, egui::Id::unique("row-axis"));
+                    ui.allocate_space(vec2(380.0, 20_000.0));
+                });
+                note_list(ui.ctx(), ui.layer_id(), list.id);
+                offsets.push(list.state.clamped_offset().y);
+            });
+            out.textures_delta.clear();
+        }
+        (offsets[10], offsets[79])
+    }
+
+    #[test]
+    fn a_flick_on_a_row_of_covers_glides_the_page_on() {
+        let (lifted, later) = flick();
+        assert!(lifted > 100.0, "{lifted}");
+        // At 30 points a frame, a long way further by itself.
+        assert!(later > lifted + 400.0, "{lifted} then {later}");
     }
 }

@@ -85,6 +85,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         ui.add_space(40.0 + insets[1]);
     });
     app.page_scrolled = out.state.clamped_offset().y;
+    widgets::note_list(ui.ctx(), ui.layer_id(), out.id);
     if super::form::checking() {
         super::form::check_width(ui.ctx(), &format!("page {page:?}"), out.content_size.x, out.inner_rect.width());
     }
@@ -2140,6 +2141,13 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
         let [r, g, b, _] = frame.fill.to_srgba_unmultiplied();
         let radius = if narrow { egui::CornerRadius { nw: frame.corner_radius.nw, ne: frame.corner_radius.ne, sw: 0, se: 0 } } else { frame.corner_radius };
         let frame = frame.fill(Color32::from_rgb(r, g, b)).corner_radius(radius);
+        // A phone's is glass, like its other menus.
+        let frame = if narrow && super::form::metrics(ui.ctx()).is_some() {
+            super::mobile::blur(ui.painter(), sheet.with_max_y(sheet.bottom() + 16.0), 16.0, e);
+            frame.fill(super::mobile::tint(ui.ctx(), theme::light()))
+        } else {
+            frame
+        };
         ui.painter().add(if narrow { frame.shadow(egui::epaint::Shadow::NONE) } else { frame }.paint(sheet));
         // Clicks on the sheet are its own.
         ui.interact(sheet, ui.scope_id().with("sheet"), Sense::click());
@@ -2341,7 +2349,9 @@ fn settle_room(ctx: &egui::Context, needed: f32, fill: f32, h: f32) -> f32 {
 /// Whether `tab` is only about a desktop's windows, keyboard and programs, and the
 /// screen is a touch one.
 fn desktop_only(ctx: &egui::Context, tab: SettingsTab) -> bool {
-    super::form::metrics(ctx).is_some() && matches!(tab, SettingsTab::Mini | SettingsTab::Shortcuts | SettingsTab::AppIcon | SettingsTab::Discord)
+    // The app icon is the home screen's on Android.
+    let icon = tab == SettingsTab::AppIcon && !cfg!(target_os = "android");
+    super::form::metrics(ctx).is_some() && (icon || matches!(tab, SettingsTab::Mini | SettingsTab::Shortcuts | SettingsTab::Discord))
 }
 
 /// Picking a category ends a search: it's where you were looking to go.
@@ -3665,7 +3675,9 @@ fn settings_backdrop(app: &mut App, ui: &mut Ui) {
 /// Settings › App icon.
 fn settings_app_icon(app: &mut App, ui: &mut Ui) {
     // Linux desktops take the icon from the app's menu entry.
-    let (what, more) = if cfg!(target_os = "linux") {
+    let (what, more) = if cfg!(target_os = "android") {
+        (tr!("settings-app-icon-note-android"), "")
+    } else if cfg!(target_os = "linux") {
         (tr!("settings-app-icon-note-linux"), "")
     } else {
         (tr!("settings-app-icon-note"), " A pinned taskbar icon can take a moment to catch up.")
@@ -3677,7 +3689,8 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
             ui.add_space(14.0);
         }
         divider(ui);
-        setting_row(ui, tr!("settings-preview"), Some(tr!("settings-preview-desc")), |ui| {
+        let how = if cfg!(target_os = "android") { tr!("settings-preview-desc-android") } else { tr!("settings-preview-desc") };
+        setting_row(ui, tr!("settings-preview"), Some(how), |ui| {
             icon_preview(ui, crate::appicon::get(app.app_icon));
         });
     });
