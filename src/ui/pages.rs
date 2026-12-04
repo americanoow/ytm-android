@@ -587,7 +587,6 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
             ui.horizontal_wrapped(chips);
         }
     }
-    super::praise::card(app, ui, 0);
     // A refresh keeps showing the current feed; the skeleton is only for an empty one.
     if app.home.as_ref().is_none_or(|h| app.home_loading && h.shelves.is_empty()) {
         placeholder(app, ui, now, 3, CARD);
@@ -659,7 +658,6 @@ fn cards_shelf(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>, id:
 
 fn explore(app: &mut App, ui: &mut Ui, now: f64) {
     page_title(ui, crate::tr!("nav-explore"));
-    super::praise::card(app, ui, 1);
     if app.explore.is_none() {
         placeholder(app, ui, now, 2, CARD);
         return;
@@ -1676,7 +1674,6 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
 
 fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     page_title(ui, tr!("nav-library"));
-    super::praise::card(app, ui, 2);
     ui.add_space(12.0);
     let tabs = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -3940,7 +3937,6 @@ fn sign_in_label() -> &'static str {
 
 /// Settings › About.
 fn settings_about(app: &mut App, ui: &mut Ui) {
-    super::praise::card(app, ui, 3);
     settings_section(ui, tr!("settings-about"), None, None, |ui| {
         // Text can't be selected in the app: the version for a bug report is copied
         // with the button, or a double-click on the row.

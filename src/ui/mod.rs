@@ -33,7 +33,6 @@ mod pace;
 mod pages;
 mod palette;
 mod playback;
-mod praise;
 mod queue;
 mod ratings;
 mod responses;

@@ -10,8 +10,6 @@ use crate::theme::{self, icon};
 
 const HEADER: f32 = 56.0;
 const TITLE: f32 = 56.0;
-/// The room kept over the cover for a cheerful line.
-const LINE: f32 = 52.0;
 /// The sung line between the cover and the title, on up to two rows.
 const SUNG: f32 = 64.0;
 const SEEK: f32 = 68.0;
@@ -66,9 +64,6 @@ pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
         let split = (under.bottom() - rest - 8.0).max(under.top() + 120.0);
         (under.with_max_y(split), under.with_min_y(split))
     };
-    // A song with a cheerful line gets room for it over the cover, which gives way.
-    let line = if !sideways && video.is_none() && super::super::praise::cover_due(&track.id) { LINE.min((art_room.height() - 200.0).max(0.0)) } else { 0.0 };
-    let (above, art_room) = (art_room.with_max_y(art_room.top() + line), art_room.with_min_y(art_room.top() + line));
     let side = (art_room.width() - 2.0 * m).min(art_room.height() - 16.0).max(80.0);
     if let Some(video) = &video {
         app.drop_cover_clip(now);
@@ -94,8 +89,6 @@ pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
         if let Some((tex, shown)) = nowplaying::cover_clip(app, ui.ctx(), &track, drawn, now) {
             egui::Image::from_texture(&tex).corner_radius(radius as u8).tint(Color32::WHITE.gamma_multiply(shown)).paint_at(ui, art);
         }
-        // In the room kept for it, and what a tall screen leaves over the cover.
-        super::super::praise::over_cover(ui, above.with_max_y(art.top()), 4, &track.id);
     }
 
     // Centred in the column when it's beside the cover.

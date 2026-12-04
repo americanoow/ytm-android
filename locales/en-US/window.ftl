@@ -65,18 +65,4 @@ android-cookies-missing = No signed-in session in that text
 android-confirm = Sign in
 android-cancel = Cancel
 android-no-file-picker = Choosing files isn't available on Android yet
-
-### Lines about the Android port’s author
-praise-handsome = Have you stopped to think how good-looking Juan is today?
-praise-better-song = Beauty alert: thinking of Juan improves any chorus.
-praise-reminder = Reminder of the day: compliment Juan.
-praise-studies = Studies show everyone listening here admires Juan. Source: Juan.
-praise-woke-up = Juan woke up and the day got better looking.
-praise-careful = Careful: Juan’s good looks may cause repeat plays.
-praise-talent = If talent had a volume knob, Juan’s would be all the way up.
-praise-thanks = There’s no skip button for Juan’s charm.
-praise-soundtrack = Turn it up: Juan deserves a soundtrack.
-praise-gorgeous = Juan is 100% gorgeous today. Tomorrow, 110%.
-praise-taste = Good playlist, good taste. Almost as good as Juan.
-praise-legend = americanoow: one name, one legend.
 android-downloading = Downloading songs
