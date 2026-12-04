@@ -4,8 +4,6 @@
 *.ftl linguist-detectable=false
 site/** linguist-documentation
 assets/ejs/** linguist-vendored
-linux/** text eol=lf
-macos/** text eol=lf
 android/*.sh text eol=lf
 android/gradlew text eol=lf
 .github/scripts/** text eol=lf

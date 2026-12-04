@@ -1,15 +1,13 @@
 name: Android
 
-# Builds the Android APK (arm64) and attaches it to the run; on a version tag, to that
-# release too. Signed with the key in the ANDROID_KEYSTORE_BASE64 secret (with
+# Builds the Android APK (arm64) and attaches it to the run. Signed with the key in the ANDROID_KEYSTORE_BASE64 secret (with
 # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD) when there is
 # one, else with a debug key made for the run: that APK installs, but can't update one
 # signed by another run.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
-    paths-ignore: [README.md, docs/**, site/**]
+    paths-ignore: ["*.md"]
   pull_request:
     paths: [android/**, src/android/**, vendor/eframe/**, Cargo.toml, Cargo.lock, .github/workflows/android.yml]
   workflow_dispatch:
@@ -72,30 +70,3 @@ jobs:
           name: ytm-rs-android-arm64
           path: ytm-rs-android-arm64.apk
           if-no-files-found: error
-
-  release:
-    needs: apk
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          name: ytm-rs-android-arm64
-
-      # The release workflow makes the release; wait for it rather than make a second one.
-      - name: Attach the APK to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          for _ in $(seq 60); do
-            if gh release upload "$TAG" ytm-rs-android-arm64.apk --clobber; then
-              exit 0
-            fi
-            sleep 60
-          done
-          echo "no release for $TAG" >&2
-          exit 1
