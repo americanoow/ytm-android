@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Recognize song listens to music playing nearby. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Installing updates fetched from GitHub releases (UpdateReceiver.java). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
@@ -28,10 +31,20 @@
             android:configChanges="mcc|mnc|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection|colorMode|touchscreen"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="ytm_rs_android" />
+            <!-- YouTube Music links. The domain isn't ours to verify, so from Android 12 the
+                 listener allows it in the system's settings for the app: Open by default. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="music.youtube.com" />
+            </intent-filter>
         </activity>
 
         <!-- The home screen's entry, one per icon in Settings › App icon (src/appicon.rs);
@@ -245,5 +258,12 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

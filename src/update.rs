@@ -60,9 +60,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-const ALL_RELEASES: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases";
-const BY_TAG: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases/tags/v";
-pub const RELEASES: &str = "https://github.com/grapedjuice/ytm-rs/releases";
+const ALL_RELEASES: &str = "https://api.github.com/repos/americanoow/ytm-android/releases";
+const BY_TAG: &str = "https://api.github.com/repos/americanoow/ytm-android/releases/tags/v";
+pub const RELEASES: &str = "https://github.com/americanoow/ytm-android/releases";
 
 /// The first argument of the staged helper (see [`apply_main`]).
 const APPLY_FLAG: &str = "--apply-update";
@@ -128,7 +128,7 @@ pub fn is_nightly(version: &str) -> bool {
 /// beside the exe, or on Linux `install.sh` its `install.txt`), or on macOS runs from
 /// an app bundle that isn't the portable one, so it's safe to update in place.
 pub fn installed() -> bool {
-    if std::env::var_os("YTM_UPDATE_FORCE").is_some() {
+    if std::env::var_os("YTM_UPDATE_FORCE").is_some() || cfg!(target_os = "android") {
         return true;
     }
     let Ok(exe) = std::env::current_exe() else { return false };
@@ -285,6 +285,26 @@ fn rpm_package(version: &str, arch: &str) -> String {
 /// The `.app` bundle a binary is in (`X.app/Contents/MacOS/ytm-rs`).
 pub(crate) fn bundle_of(exe: &Path) -> Option<&Path> {
     exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|x| x == "app"))
+}
+
+/// The APK to install on Android for `arch` (`aarch64` or `x86_64`), preferring one named
+/// for that ABI and falling back to a universal APK that names no other ABI.
+fn find_android_asset<'a>(assets: &'a [serde_json::Value], arch: &str) -> Option<&'a serde_json::Value> {
+    let apks: Vec<&serde_json::Value> = assets
+        .iter()
+        .filter(|a| a["name"].as_str().is_some_and(|n| n.to_ascii_lowercase().ends_with(".apk")))
+        .collect();
+    let (wanted, others): (&[&str], &[&str]) = match arch {
+        "aarch64" => (&["arm64", "aarch64"], &["x86_64", "amd64", "x86", "armeabi", "armv7"]),
+        "x86_64" => (&["x86_64", "amd64"], &["arm64", "aarch64", "armeabi", "armv7"]),
+        "arm" => (&["armeabi", "armv7"], &["arm64", "aarch64", "x86_64", "amd64", "x86"]),
+        _ => (&[], &[]),
+    };
+    let has = |a: &serde_json::Value, tags: &[&str]| {
+        let lower = a["name"].as_str().unwrap_or_default().to_ascii_lowercase();
+        tags.iter().any(|t| lower.contains(t))
+    };
+    apks.iter().copied().find(|a| has(a, wanted)).or_else(|| apks.into_iter().find(|a| !has(a, others)))
 }
 
 /// The release asset this copy updates from.
@@ -481,15 +501,19 @@ fn spawn(cmd: &mut Command) -> bool {
 /// A real 2.0 would have to skip to 2.1.
 pub fn newer(a: &str, b: &str) -> bool {
     let nums = |s: &str| s.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    let base = |s: &str| match nums(s).as_slice() {
+    let base = |s: &str| match nums(s.split_once("-android").map_or(s, |(b, _)| b)).as_slice() {
         [2, 0, rest @ ..] => [0, 3, 4].iter().chain(rest).copied().collect(),
         n => n.to_vec(),
     };
     let parse = |v: &str| {
         let v = v.trim_start_matches('v');
-        match v.split_once(NIGHTLY) {
-            Some((b, build)) => (base(b), Some(nums(build))),
-            None => (base(v), None),
+        if let Some((b, build)) = v.split_once(NIGHTLY) {
+            (base(b), Some(nums(build)), Vec::new())
+        } else if let Some((b, rest)) = v.split_once("-android") {
+            let rev = rest.strip_prefix('.').map(nums).unwrap_or_default();
+            (base(b), None, rev)
+        } else {
+            (base(v), None, Vec::new())
         }
     };
     let cmp = |a: &[u64], b: &[u64]| {
@@ -500,7 +524,8 @@ pub fn newer(a: &str, b: &str) -> bool {
         Ordering::Equal => match (a.1, b.1) {
             (Some(x), Some(y)) => cmp(&x, &y).is_gt(),
             (None, Some(_)) => true,
-            _ => false,
+            (Some(_), None) => false,
+            (None, None) => cmp(&a.2, &b.2).is_gt(),
         },
         o => o.is_gt(),
     }
@@ -582,7 +607,12 @@ impl Updater {
         std::thread::spawn(move || {
             let fetch = async {
                 let http = client()?;
-                let release: serde_json::Value = github_api(&http, &format!("{BY_TAG}{version}")).await?.json().await?;
+                let resp = match github_api(&http, &format!("{BY_TAG}{version}")).await {
+                    Ok(r) => r,
+                    Err(_) if !version.contains('-') => github_api(&http, &format!("{BY_TAG}{version}-android")).await?,
+                    Err(e) => return Err(e),
+                };
+                let release: serde_json::Value = resp.json().await?;
                 anyhow::Ok(release["body"].as_str().map(str::to_owned))
             };
             let body = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -688,6 +718,15 @@ impl Updater {
         let current = current_version();
         if !wanted(tag, &current, nightly) {
             log::info!("update: {current} is current (latest {tag}, {} channel)", if nightly { "nightly" } else { "stable" });
+            #[cfg(target_os = "android")]
+            if let Ok(rd) = std::fs::read_dir(&self.dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.extension().is_some_and(|x| x == "apk" || x == "part") {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
             return Ok(State::UpToDate);
         }
         let version = tag.trim_start_matches('v').to_owned();
@@ -698,13 +737,19 @@ impl Updater {
             return Ok(State::Available { url: format!("{RELEASES}/tag/{tag}"), version });
         }
         let portable = portable_dir().is_some();
-        let want = asset_name(&version);
+        let asset = if cfg!(target_os = "android") {
+            release["assets"].as_array().and_then(|a| find_android_asset(a, std::env::consts::ARCH))
+        } else {
+            let want = asset_name(&version);
+            release["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == want.as_str()))
+        };
         // A release published before its installer was built: nothing to install
         // yet, so this isn't an error. The next check picks it up.
-        let Some(asset) = release["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == want.as_str())) else {
-            log::info!("update: release {tag} has no {want} yet");
+        let Some(asset) = asset else {
+            log::info!("update: release {tag} has no matching asset yet");
             return Ok(State::UpToDate);
         };
+        let want = asset["name"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no name"))?;
         let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
         if packaged() {
             log::info!("update: {version} is out");
@@ -712,7 +757,8 @@ impl Updater {
         }
         let size = asset["size"].as_u64().unwrap_or(0);
         std::fs::create_dir_all(&self.dir)?;
-        let path = self.dir.join(&want);
+        let file_name = Path::new(want).file_name().ok_or_else(|| anyhow::anyhow!("invalid asset name"))?;
+        let path = self.dir.join(file_name);
         if std::fs::metadata(&path).map(|m| m.len()).ok() != Some(size) || size == 0 {
             log::info!("update: downloading {version} ({size} bytes)");
             self.set(State::Downloading { version: version.clone(), percent: 0 });
@@ -762,8 +808,8 @@ impl Updater {
         let unpacked = self.dir.join(format!("ytm-rs-{version}"));
         let ready = if cfg!(target_os = "macos") && !portable {
             open_dmg(&path, &unpacked)?
-        } else if appimage_file().is_some() {
-            // The AppImage is the whole app, nothing to unpack.
+        } else if cfg!(target_os = "android") || appimage_file().is_some() {
+            // The APK or AppImage is the whole package, nothing to unpack.
             path
         } else if portable || cfg!(unix) {
             unzip_exe(&path, &unpacked)?
@@ -775,20 +821,31 @@ impl Updater {
     }
 
     /// Run the downloaded installer silently once this process has exited, then
-    /// (if `relaunch`) start the updated app.
+    /// (if `relaunch`) start the updated app. On Android, hands the APK straight to
+    /// PackageInstaller while the app is open.
     pub fn install(&self, relaunch: bool) {
         let State::Ready { installer, .. } = self.state() else { return };
-        // An AppImage's binary is in its image, gone once it exits: the image file is
-        // what's replaced and started again.
-        let exe = appimage_file().unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
-        if !self.apply(&installer, &exe, relaunch) && relaunch {
-            // Nothing changed: start this version again.
-            start_after_exit(&exe);
+        #[cfg(target_os = "android")]
+        {
+            let _ = relaunch;
+            log::info!("update: installing APK {}", installer.display());
+            crate::android::install_update(&installer);
+            return;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            // An AppImage's binary is in its image, gone once it exits: the image file is
+            // what's replaced and started again.
+            let exe = appimage_file().unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
+            if !self.apply(&installer, &exe, relaunch) && relaunch {
+                // Nothing changed: start this version again.
+                start_after_exit(&exe);
+            }
         }
     }
 
     /// Replace the app (and start it after, if `relaunch`); false if it couldn't be.
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "android")))]
     fn apply(&self, installer: &Path, exe: &Path, relaunch: bool) -> bool {
         #[cfg(target_os = "macos")]
         if let (Some(new), Some(app)) = (bundle_of(installer), bundle_of(exe)) {
@@ -889,7 +946,7 @@ fn swap_exe(new: &Path, exe: &Path, relaunch: bool) -> bool {
 
 /// Linux: rename the new binary over this one. The running process keeps its copy
 /// open until it exits; the next launch runs the new one.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 fn replace_binary(new: &Path, exe: &Path, relaunch: bool) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let tmp = exe.with_file_name(".ytm-rs.new");
@@ -1077,7 +1134,7 @@ fn client() -> anyhow::Result<reqwest::Client> {
 
 #[cfg(test)]
 mod tests {
-    use super::{asset_sha256, deb_version, file_sha256, in_flatpak, newer, pacman_package, pick_release, rate_limit_wait, rpm_package, wanted};
+    use super::{asset_sha256, deb_version, file_sha256, find_android_asset, in_flatpak, newer, pacman_package, pick_release, rate_limit_wait, rpm_package, wanted};
     use reqwest::{StatusCode, header::HeaderMap};
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
@@ -1166,6 +1223,35 @@ name=io.github.grapedjuice.ytm-rs
         assert!(!newer("v0.2.7", "0.2.7"));
         assert!(!newer("v0.2.6", "0.2.7"));
         assert!(!newer("", "0.2.7"));
+    }
+
+    #[test]
+    fn android_version_order_and_assets() {
+        // v0.4.0-android is the same version as 0.4.0, so it doesn't loop on itself.
+        assert!(!newer("v0.4.0-android", "0.4.0"));
+        assert!(!newer("v0.4.0", "0.4.0-android"));
+        assert!(newer("v0.4.0-android.2", "0.4.0"));
+        assert!(newer("v0.4.0-android.2", "0.4.0-android"));
+        assert!(!newer("v0.4.0-android.2", "0.4.0-android.2"));
+        assert!(newer("v0.4.0-android.10", "0.4.0-android.2"));
+        assert!(newer("v0.4.1-android", "0.4.0-android.10"));
+        assert!(newer("v0.4.1", "0.4.0-android"));
+        assert!(newer("v0.4.1-android-nightly.20261214", "0.4.0-android"));
+        assert!(newer("v0.4.1-android", "0.4.1-android-nightly.20261214"));
+
+        let multi = vec![
+            json!({ "name": "ytm-rs-0.4.1-android-x86_64.apk" }),
+            json!({ "name": "ytm-rs-0.4.1-android-arm64.apk" }),
+            json!({ "name": "SHA256SUMS.txt" }),
+        ];
+        assert_eq!(find_android_asset(&multi, "aarch64").and_then(|a| a["name"].as_str()), Some("ytm-rs-0.4.1-android-arm64.apk"));
+        assert_eq!(find_android_asset(&multi, "x86_64").and_then(|a| a["name"].as_str()), Some("ytm-rs-0.4.1-android-x86_64.apk"));
+
+        // A single generic APK falls back cleanly; another ABI's APK does not.
+        let generic = vec![json!({ "name": "app-release.apk" })];
+        assert_eq!(find_android_asset(&generic, "aarch64").and_then(|a| a["name"].as_str()), Some("app-release.apk"));
+        let other_abi = vec![json!({ "name": "ytm-rs-android-x86_64.apk" })];
+        assert_eq!(find_android_asset(&other_abi, "aarch64"), None);
     }
 
     #[test]

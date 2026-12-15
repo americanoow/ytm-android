@@ -88,3 +88,5 @@ ui-custom-order = Ordem personalizada
 ui-newest-first = Mais recentes primeiro
 ui-oldest-first = Mais antigos primeiro
 ui-recent = Recentes
+ui-view-grid = Grade
+ui-view-list = Lista

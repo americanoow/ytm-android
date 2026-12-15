@@ -19,6 +19,8 @@ static TYPED: Mutex<Vec<egui::Event>> = Mutex::new(Vec::new());
 /// The system bars, cutout and keyboard over the window, in pixels: left, top, right, bottom.
 static INSETS: Mutex<[i32; 4]> = Mutex::new([0; 4]);
 static KEYBOARD: AtomicBool = AtomicBool::new(false);
+/// The app left the screen since the last frame.
+static LEFT: AtomicBool = AtomicBool::new(false);
 
 /// Called by android-activity on a thread of its own, once the activity exists.
 #[unsafe(no_mangle)]
@@ -187,15 +189,34 @@ pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
     let scale = raw.viewport().native_pixels_per_point.unwrap_or_else(|| ctx.pixels_per_point()) * ctx.zoom_factor();
     let [left, top, right, bottom] = INSETS.lock().unwrap_or_else(|e| e.into_inner()).map(|v| v as f32 / scale.max(0.1));
     raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left, top, right, bottom }));
+    // A field left focused would bring the keyboard up again on the way back.
+    if LEFT.swap(false, Ordering::Relaxed) {
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+            m.stop_text_input();
+        });
+        KEYBOARD.store(false, Ordering::Relaxed);
+    }
     let wanted = ctx.text_edit_focused();
     // A tap in a focused field also brings back a keyboard the system's back put away.
-    let tapped = raw.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: false, .. }));
-    if KEYBOARD.swap(wanted, Ordering::Relaxed) != wanted || (wanted && tapped) {
+    let tapped = wanted && tapped_field(ctx, &raw.events);
+    if KEYBOARD.swap(wanted, Ordering::Relaxed) != wanted || tapped {
         with_activity(|env, activity| {
             env.call_method(activity, "showKeyboard", "(Z)V", &[JValue::Bool(wanted.into())])?;
             Ok(())
         });
     }
+}
+
+/// Whether a finger let go on the focused field: not anywhere else, or the end of every
+/// scroll would ask for the keyboard again.
+fn tapped_field(ctx: &egui::Context, events: &[egui::Event]) -> bool {
+    let Some(field) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return false };
+    // With the box around it: its icon and padding.
+    let rect = field.rect.expand2(egui::vec2(44.0, 8.0));
+    events.iter().any(|e| matches!(e, egui::Event::PointerButton { pos, pressed: false, .. } if rect.contains(*pos)))
 }
 
 fn typed(events: impl IntoIterator<Item = egui::Event>) {
@@ -226,6 +247,12 @@ extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeKey<'a>(_
 }
 
 #[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeLeft<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
+    LEFT.store(true, Ordering::Relaxed);
+    wake();
+}
+
+#[unsafe(no_mangle)]
 extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeInsets<'a>(_: JNIEnv<'a>, _: JClass<'a>, left: jint, top: jint, right: jint, bottom: jint) {
     *INSETS.lock().unwrap_or_else(|e| e.into_inner()) = [left, top, right, bottom];
     wake();
@@ -253,6 +280,20 @@ pub fn take_open_player() -> bool {
     OPEN_PLAYER.swap(false, Ordering::Relaxed)
 }
 
+static OPEN_LINK: Mutex<Option<String>> = Mutex::new(None);
+
+/// A YouTube Music link opened with the app.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeOpenLink<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, link: JString<'a>) {
+    *OPEN_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(string(&mut env, &link));
+    wake();
+}
+
+/// The link opened since the last call.
+pub fn take_link() -> Option<String> {
+    OPEN_LINK.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 /// The system's back button or gesture, which the UI decides the meaning of.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeBack<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
@@ -274,4 +315,37 @@ extern "system" fn Java_io_github_grapedjuice_ytmrs_LyricsCheck_nativeLyricsChec
 extern "system" fn Java_io_github_grapedjuice_ytmrs_SignIn_nativeSignIn<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, kind: jint, value: JString<'a>) {
     let value = string(&mut env, &value);
     crate::login::answered(kind, value);
+}
+
+static UPDATE_INSTALLING: AtomicBool = AtomicBool::new(false);
+static UPDATE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+/// Hands a downloaded APK to Android's PackageInstaller (MainActivity.installUpdate).
+pub fn install_update(apk: &std::path::Path) {
+    UPDATE_INSTALLING.store(true, Ordering::Relaxed);
+    wake();
+    let path = apk.to_string_lossy();
+    call_with_strings("installUpdate", &[path.as_ref()]);
+}
+
+/// Whether an Android APK update is currently being staged or installed.
+pub fn update_installing() -> bool {
+    UPDATE_INSTALLING.load(Ordering::Relaxed)
+}
+
+/// Outcome of MainActivity.installUpdate: `code == 0` canceled, `1` failed with `message`.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeUpdateResult<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, code: jint, message: JString<'a>) {
+    UPDATE_INSTALLING.store(false, Ordering::Relaxed);
+    if code != 0 {
+        let msg = string(&mut env, &message);
+        log::warn!("update install failed: {msg}");
+        *UPDATE_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
+    }
+    wake();
+}
+
+/// Takes the last update-install error reported by Android, if any.
+pub fn take_update_error() -> Option<String> {
+    UPDATE_ERROR.lock().unwrap_or_else(|e| e.into_inner()).take()
 }

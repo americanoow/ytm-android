@@ -970,6 +970,42 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     }
 }
 
+/// A card as a line of a list: its cover, title and subtitle, the same menu and click.
+pub fn card_line(ui: &mut Ui, c: &Card, liked: bool, pin: Option<bool>, acts: &mut Vec<Action>) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let resp = named(resp, &c.title).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), pointer_on(&resp), 0.15);
+    if h > 0.0 {
+        ui.painter().rect_filled(rect, theme::thumb_radius().min(8.0), theme::glass(0.06 * h));
+    }
+    focus_ring(ui, &resp, rect, theme::thumb_radius().min(8.0));
+    let img = Rect::from_center_size(pos2(rect.left() + 30.0, rect.center().y), Vec2::splat(52.0));
+    let radius = if c.round { 26.0 } else { theme::thumb_radius().min(6.0) };
+    paint_cover(ui, img, &c.thumbs, radius, 1.0);
+    if let Target::Album(id) | Target::Playlist(id) = &c.target {
+        download_veil(ui, img, radius, id);
+    }
+    let room = least_target(ui.ctx()).max(36.0);
+    let x = img.right() + 12.0;
+    let width = (rect.right() - room - x).max(0.0);
+    text_at(ui, pos2(x, rect.center().y - 19.0), &c.title, theme::semibold(15.0), theme::text(), width);
+    let mark_w = if kept_downloaded(ui, &c.target) { DOWNLOAD_MARK_W } else { 0.0 };
+    if mark_w > 0.0 {
+        download_mark(ui, x, rect.center().y + 11.0, 1.0);
+    }
+    text_at(ui, pos2(x + mark_w, rect.center().y + 3.0), &c.subtitle, theme::regular(13.0), theme::text_dim(), (width - mark_w).max(0.0));
+    let more_rect = Rect::from_center_size(pos2(rect.right() - room / 2.0, rect.center().y), Vec2::splat(30.0));
+    let more = more_button(ui, more_rect, resp.id.with("more"), crate::tr!("ui-options"));
+    menu_popup(&more).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
+    right_click_menu(&resp).show(|ui| card_menu_contents(ui, c, liked, pin, acts));
+    if resp.clicked() && !more.clicked() {
+        acts.push(Action::Open(c.target.clone()));
+    }
+}
+
 /// Whether the playlist `target` is kept downloaded (its menu's Keep downloaded).
 pub fn kept_downloaded(ui: &Ui, target: &Target) -> bool {
     let Target::Playlist(id) = target else { return false };
@@ -2236,6 +2272,8 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
                 // own physics. Moved from here instead, it eased off and back on again,
                 // as if something held it.
                 Some(list) => {
+                    // What the finger had gone before the list took over, which it never saw.
+                    ui.scroll_with_delta_animation(vec2(0.0, step.y), ScrollAnimation::none());
                     ui.ctx().set_dragged_id(list);
                     handed = true;
                 }

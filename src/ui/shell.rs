@@ -794,10 +794,22 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if let Some(v) = &ready {
             ui.add_space(6.0);
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-            let title = if available { crate::tr!("window-update-available") } else { crate::tr!("settings-restart-to-update") };
+            let title = if available {
+                crate::tr!("window-update-available")
+            } else if cfg!(target_os = "android") {
+                crate::tr!("android-install-update")
+            } else {
+                crate::tr!("settings-restart-to-update")
+            };
             let mut resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
             if collapsed {
-                resp = resp.on_hover_text(if available { crate::tr!("window-release-available", version = v.as_str()) } else { crate::tr!("window-update-to", version = v.as_str()) });
+                resp = resp.on_hover_text(if available {
+                    crate::tr!("window-release-available", version = v.as_str())
+                } else if cfg!(target_os = "android") {
+                    crate::tr!("android-update-to", version = v.as_str())
+                } else {
+                    crate::tr!("window-update-to", version = v.as_str())
+                });
             }
             let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
             ui.painter().rect_filled(rect, 12.0, theme::with_alpha(look.accent, 0.22 + 0.12 * h));
@@ -1430,6 +1442,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                             if pick(&resp) {
                                 app.suggestions = Default::default();
                                 app.search_focused = false;
+                                drop_focus(ui.ctx());
                                 app.actions.push(Action::Go(Page::Search(term)));
                                 picked = true;
                                 break;
@@ -1495,8 +1508,19 @@ fn link_row(ui: &mut Ui, app: &mut App, link: Link) {
     };
     if pick(&resp) {
         app.search_focused = false;
+        drop_focus(ui.ctx());
         app.actions.push(Action::OpenLink(link, ui.input(|i| i.modifiers.shift)));
     }
+}
+
+/// Drops focus from the active text field so picking a result closes the on-screen keyboard.
+fn drop_focus(ctx: &egui::Context) {
+    ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+        m.stop_text_input();
+    });
 }
 
 /// Whether a row of the dropdown is picked: on the main button's press, not its click, as the
@@ -1547,6 +1571,7 @@ fn suggested_hits(ui: &mut Ui, app: &mut App, follow: Option<usize>) {
         if pick(&resp) {
             app.suggestions = Default::default();
             app.search_focused = false;
+            drop_focus(ui.ctx());
             app.actions.push(Action::Open(c.target));
             break;
         }
@@ -1564,6 +1589,7 @@ fn suggested_hits(ui: &mut Ui, app: &mut App, follow: Option<usize>) {
             app.suggestions = Default::default();
             app.search_focused = false;
             app.search_menu = false;
+            drop_focus(ui.ctx());
         }
         // The click on the menu was outside the box, which took its focus: the list stays.
         Some(false) => app.search_refocus = true,

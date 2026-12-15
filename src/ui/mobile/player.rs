@@ -208,6 +208,9 @@ fn title(app: &mut App, ui: &mut Ui, r: Rect, track: &crate::model::Track, heard
     {
         app.actions.push(action);
     }
+    if liked {
+        widgets::heart(ui, heart.center(), 24.0, 1.0, color, color);
+    }
     let add = heart.translate(vec2(-target.x, 0.0));
     if super::button(ui, add, icon::LIST_PLUS, 24.0, crate::tr!("ui-add-playlist"), Color32::WHITE).clicked() {
         app.actions.push(Action::AddToPlaylist(vec![heard.clone()]));

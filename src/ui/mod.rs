@@ -775,6 +775,8 @@ pub struct App {
     centered_search_bar: bool,
     /// The time left in place of the song's length beside a running time (click the time).
     time_left: bool,
+    /// The library's playlists, albums and artists as lines rather than a grid of covers.
+    library_list: bool,
     /// Skip the parts of music videos SponsorBlock marks as not music.
     sponsorblock: bool,
     /// Play consecutive songs without a pause between them (Settings › Playback).
@@ -1306,6 +1308,7 @@ impl App {
             seek_knob_always: get("seek_knob_always").is_some_and(|v| v == "1"),
             centered_search_bar: get("centered_search_bar").is_some_and(|v| v == "1"),
             time_left: get("time_left").is_some_and(|v| v == "1"),
+            library_list: get("library_list").is_some_and(|v| v == "1"),
             sponsorblock: get("sponsorblock").is_some_and(|v| v == "1"),
             gapless: get("gapless").is_none_or(|v| v == "1"),
             crossfade: get("crossfade").is_some_and(|v| v == "1"),
@@ -1955,6 +1958,12 @@ impl eframe::App for App {
             self.bring_back(ctx, wayland);
             jam::open_link(self, code);
         }
+        #[cfg(target_os = "android")]
+        if let Some(link) = crate::android::take_link().and_then(|url| crate::link::parse(&url)) {
+            self.np_open = false;
+            self.settings_open = false;
+            self.actions.push(Action::OpenLink(link, false));
+        }
         for a in std::mem::take(&mut self.actions) {
             self.apply(a);
         }
@@ -2430,6 +2439,7 @@ impl eframe::App for App {
         hotkeys::capture_dialog(self, &ctx);
         notes::card(self, &ctx);
         notes::dialog(self, &ctx);
+        notes::updating(self, &ctx);
         shell::suggestions(self, &ctx);
         recognize::inline(self, &ctx);
         shell::toast(self, &ctx, now);
@@ -2615,6 +2625,7 @@ impl eframe::App for App {
         storage.set_string("seek_knob_always", b(self.seek_knob_always));
         storage.set_string("centered_search_bar", b(self.centered_search_bar));
         storage.set_string("time_left", b(self.time_left));
+        storage.set_string("library_list", b(self.library_list));
         storage.set_string("sponsorblock", b(self.sponsorblock));
         storage.set_string("download_liked", b(self.download_liked));
         storage.set_string("kept_downloaded", serde_json::to_string(&self.kept_downloaded).unwrap_or_default());
@@ -2659,9 +2670,11 @@ impl eframe::App for App {
             crate::shader::destroy_glass(gl);
         }
         // A downloaded update installs as the app closes (and relaunches it when the
-        // user asked to restart).
+        // user asked to restart). On Android the listener triggers PackageInstaller
+        // directly while the app is open.
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
-        if let Some(u) = &self.updater
+        if !cfg!(target_os = "android")
+            && let Some(u) = &self.updater
             && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
         {
             u.install(self.restart_for_update || self.restart_app);

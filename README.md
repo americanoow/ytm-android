@@ -45,7 +45,7 @@ Testado em um Samsung Galaxy A55.
 
 ## Instalação
 
-1. Baixe o APK mais recente em [Releases](https://github.com/americanoow/ytm-rs/releases).
+1. Baixe o APK mais recente em [Releases](https://github.com/americanoow/ytm-android/releases).
 2. Abra o arquivo no celular e permita instalar apps desse aplicativo.
 3. Em aparelhos Samsung, se a instalação for recusada, desative o **Bloqueador automático** em *Ajustes › Segurança e privacidade*.
 

@@ -1,0 +1,106 @@
+name: Android Release
+
+# Builds a signed arm64 APK when a version tag (v*) is pushed and publishes it
+# to the GitHub Release so installed copies update automatically.
+#
+# Requires the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD repository secrets so every release
+# is signed with the same key (Android rejects updates signed with another key).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check signing key
+        id: sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret configured; skipping CI release publish so a debug key cannot replace a locally signed APK."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.sign.outputs.configured == 'true'
+
+      - uses: actions/setup-java@v5
+        if: steps.sign.outputs.configured == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.sign.outputs.configured == 'true'
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.sign.outputs.configured == 'true'
+        with:
+          key: android
+
+      - name: Install the NDK and cargo-ndk
+        if: steps.sign.outputs.configured == 'true'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Signing key
+        if: steps.sign.outputs.configured == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        id: build
+        if: steps.sign.outputs.configured == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          export YTM_VERSION="$version"
+          bash android/build.sh arm64-v8a
+          case "$version" in
+            *-android*) apk="ytm-rs-${version}-arm64.apk" ;;
+            *) apk="ytm-rs-${version}-android-arm64.apk" ;;
+          esac
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: steps.sign.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          APK: ${{ steps.build.outputs.apk }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            if gh release view "$TAG" --json assets -q '.assets[].name' | grep -iq '\.apk$'; then
+              echo "Release $TAG already has an APK asset; leaving it untouched."
+            else
+              gh release upload "$TAG" "$APK"
+            fi
+          else
+            flags=(--generate-notes)
+            case "$TAG" in
+              *-nightly.*) flags+=(--prerelease) ;;
+            esac
+            gh release create "$TAG" "$APK" --title "$TAG" "${flags[@]}"
+          fi

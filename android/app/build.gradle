@@ -2,9 +2,15 @@ plugins {
     id 'com.android.application'
 }
 
-// The app's own version, from Cargo.toml.
+// The app's own version, from YTM_VERSION (set by release builds) or Cargo.toml.
 def cargoVersion = (file('../../Cargo.toml').text =~ /(?m)^version = "([^"]+)"/)[0][1]
-def parts = cargoVersion.tokenize('.-').take(3)*.toInteger()
+def appVersion = (System.getenv('YTM_VERSION') ?: cargoVersion).replaceFirst(/^v/, '')
+def baseParts = appVersion.split('-', 2)[0].tokenize('.').collect { it.toInteger() }
+while (baseParts.size() < 3) {
+    baseParts << 0
+}
+def androidRevMatch = (appVersion =~ /-android\.(\d+)/)
+def androidRev = androidRevMatch.find() ? androidRevMatch.group(1).toInteger() : 0
 
 android {
     namespace 'io.github.grapedjuice.ytmrs'
@@ -14,8 +20,8 @@ android {
         applicationId 'io.github.grapedjuice.ytmrs'
         minSdk 30
         targetSdk 37
-        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
-        versionName cargoVersion
+        versionCode baseParts[0] * 1_000_000 + baseParts[1] * 10_000 + baseParts[2] * 100 + androidRev
+        versionName appVersion
     }
 
     signingConfigs {

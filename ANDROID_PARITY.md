@@ -61,7 +61,7 @@ bloco: do mais útil para o menos.
 
 | Item | Hoje | Caminho sugerido |
 | --- | --- | --- |
-| Atualizações | Manuais (APK) | Verificar os releases do GitHub e abrir o instalador, ou F-Droid/Obtainium |
+| Atualizações | Verifica os releases do GitHub (`americanoow/ytm-android`), baixa o APK com verificação SHA-256 e instala via `PackageInstaller` | F-Droid/Obtainium opcional |
 | Assinatura | Chave de depuração, salvo secrets no CI | Gerar uma chave própria e cadastrar os secrets descritos em `.github/workflows/android.yml` |
 | Ícone | O PNG do desktop | Ícone adaptativo e monocromático |
 | ABIs | arm64-v8a (e x86_64 para emulador) | armeabi-v7a só se houver aparelho antigo |

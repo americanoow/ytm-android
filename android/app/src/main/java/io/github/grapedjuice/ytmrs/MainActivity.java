@@ -1,18 +1,25 @@
 package io.github.grapedjuice.ytmrs;
 
 import android.Manifest;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.net.Uri;
+import android.provider.Settings;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import android.app.NativeActivity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.os.Build;
@@ -47,6 +54,12 @@ public class MainActivity extends NativeActivity {
 
     private KeyboardView keyboard;
 
+    private final Runnable askForKeyboard = () -> {
+        if (keyboard.active) {
+            inputMethod().showSoftInput(keyboard, 0);
+        }
+    };
+
     static native void nativeText(String text);
 
     static native void nativeKey(int code);
@@ -55,11 +68,20 @@ public class MainActivity extends NativeActivity {
 
     static native void nativeBack();
 
+    static native void nativeLeft();
+
     static native void nativeOpenPlayer();
+
+    static native void nativeOpenLink(String link);
 
     static native void nativePicture(byte[] jpeg);
 
+    static native void nativeUpdateResult(int code, String message);
+
     private static final int PICTURE = 3;
+    private static final int INSTALL_PERMISSION = 4;
+
+    private volatile String pendingUpdateApk;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -82,15 +104,40 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onPause() {
+        // Leaving the screen: drop keyboard focus immediately so Android won't restore the IME on return.
+        showKeyboard(false);
+        nativeLeft();
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        showKeyboard(false);
+        nativeLeft();
+        super.onStop();
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         asked(intent);
     }
 
     private static void asked(Intent intent) {
-        if (intent != null && intent.getBooleanExtra(PLAYER, false)) {
+        if (intent == null) {
+            return;
+        }
+        if (intent.getBooleanExtra(PLAYER, false)) {
             intent.removeExtra(PLAYER);
             nativeOpenPlayer();
+        }
+        // Not one reopened from the recent apps, which would play its song all over again.
+        Uri link = intent.getData();
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && link != null && "music.youtube.com".equalsIgnoreCase(link.getHost())
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            intent.setData(null);
+            nativeOpenLink(link.toString());
         }
     }
 
@@ -226,6 +273,16 @@ public class MainActivity extends NativeActivity {
         super.onActivityResult(request, result, data);
         if (request == PICTURE && result == RESULT_OK && data != null && data.getData() != null) {
             read(data.getData());
+        } else if (request == INSTALL_PERMISSION) {
+            String apk = pendingUpdateApk;
+            pendingUpdateApk = null;
+            if (apk != null) {
+                if (getPackageManager().canRequestPackageInstalls()) {
+                    commitUpdate(apk);
+                } else {
+                    reportUpdateCanceled();
+                }
+            }
         }
     }
 
@@ -276,14 +333,22 @@ public class MainActivity extends NativeActivity {
 
     public void showKeyboard(boolean show) {
         runOnUiThread(() -> {
-            InputMethodManager input = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            keyboard.removeCallbacks(askForKeyboard);
             if (show) {
+                keyboard.setActive(true);
                 keyboard.requestFocus();
-                input.showSoftInput(keyboard, 0);
+                // Once the focus has settled: asked at once, the system may not know the view
+                // yet and leave the keyboard away.
+                keyboard.post(askForKeyboard);
             } else {
-                input.hideSoftInputFromWindow(keyboard.getWindowToken(), 0);
+                inputMethod().hideSoftInputFromWindow(keyboard.getWindowToken(), 0);
+                keyboard.setActive(false);
             }
         });
+    }
+
+    private InputMethodManager inputMethod() {
+        return (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
     }
 
     public void mediaMetadata(String title, String artist, String album, String cover, long durationMs) {
@@ -307,24 +372,127 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> SignIn.paste(this, title, paste, hint, confirm, cancel));
     }
 
+    static void reportUpdateCanceled() {
+        nativeUpdateResult(0, "");
+    }
+
+    static void reportUpdateError(String message) {
+        nativeUpdateResult(1, message != null ? message : "");
+    }
+
+    /** Installs a downloaded APK over this app through Android's PackageInstaller. */
+    public void installUpdate(String apkPath) {
+        runOnUiThread(() -> {
+            if (apkPath == null || apkPath.isEmpty()) {
+                reportUpdateError("missing APK path");
+                return;
+            }
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                pendingUpdateApk = apkPath;
+                Intent allow = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                try {
+                    startActivityForResult(allow, INSTALL_PERMISSION);
+                } catch (ActivityNotFoundException e) {
+                    pendingUpdateApk = null;
+                    Log.w("ytm-rs", "no unknown-sources settings screen", e);
+                    reportUpdateError("allow installing unknown apps in Settings");
+                }
+                return;
+            }
+            commitUpdate(apkPath);
+        });
+    }
+
+    private void commitUpdate(String apkPath) {
+        new Thread(() -> {
+            File apk = new File(apkPath);
+            if (!apk.isFile()) {
+                reportUpdateError("APK file not found");
+                return;
+            }
+            PackageInstaller installer = getPackageManager().getPackageInstaller();
+            for (PackageInstaller.SessionInfo info : installer.getMySessions()) {
+                try {
+                    installer.abandonSession(info.getSessionId());
+                } catch (SecurityException ignored) {
+                }
+            }
+            PackageInstaller.Session session = null;
+            try {
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(getPackageName());
+                params.setSize(apk.length());
+                if (Build.VERSION.SDK_INT >= 31) {
+                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+                }
+                if (Build.VERSION.SDK_INT >= 34) {
+                    params.setRequestUpdateOwnership(true);
+                }
+                int sessionId = installer.createSession(params);
+                session = installer.openSession(sessionId);
+                try (InputStream in = new FileInputStream(apk);
+                     OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    session.fsync(out);
+                }
+                UpdateReceiver.setRelaunch(this, true);
+                Intent callback = new Intent(this, UpdateReceiver.class);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 31) {
+                    flags |= PendingIntent.FLAG_MUTABLE;
+                }
+                PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, callback, flags);
+                session.commit(pending.getIntentSender());
+                session.close();
+                session = null;
+            } catch (IOException | SecurityException | IllegalStateException e) {
+                UpdateReceiver.setRelaunch(this, false);
+                Log.w("ytm-rs", "couldn't stage update APK", e);
+                if (session != null) {
+                    session.abandon();
+                    session.close();
+                }
+                reportUpdateError(e.getMessage());
+            }
+        }, "ytm-update-install").start();
+    }
+
     /**
      * An invisible view for the keyboard to type into: NativeActivity's own window takes
      * no text, only key presses, which loses accents and most keyboards' input.
      */
     private static final class KeyboardView extends View {
+        /** True only while a text field in the app is actively being edited. */
+        boolean active;
+
         KeyboardView(Context context) {
             super(context);
-            setFocusable(true);
-            setFocusableInTouchMode(true);
+            setActive(false);
+        }
+
+        void setActive(boolean active) {
+            this.active = active;
+            setFocusable(active);
+            setFocusableInTouchMode(active);
+            if (!active) {
+                clearFocus();
+            }
         }
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return active;
         }
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
+            if (!active) {
+                return null;
+            }
             info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             info.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
             return new Typing(this);

@@ -1707,14 +1707,20 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         return;
     }
     // `pinned`: on Library › Playlists, where playlists are pinned.
-    let grid = |ui: &mut Ui, cards: &[Card], order: &[usize], pinned: Option<&[String]>, acts: &mut Vec<Action>| {
+    let grid = |ui: &mut Ui, cards: &[Card], order: &[usize], pinned: Option<&[String]>, lines: bool, acts: &mut Vec<Action>| {
         let g = arrive::group(ui, "library-grid");
+        let pinned_card = |i: usize| pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
+        if lines {
+            for (k, &i) in order.iter().enumerate() {
+                arrive::item(ui, g, k, 16.0, |ui| widgets::card_line(ui, &cards[i], false, pinned_card(i), acts));
+            }
+            return;
+        }
         let (cell, gaps) = grid_cell(ui);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = gaps;
             for (k, &i) in order.iter().enumerate() {
-                let pin = pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
-                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], cell, false, pin, acts));
+                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], cell, false, pinned_card(i), acts));
             }
         });
     };
@@ -1867,10 +1873,21 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sort_pill(ui, &mut app.find, page));
                 }
             });
+            if !cards.is_empty() {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if chip(ui, crate::tr!("ui-view-grid"), !app.library_list).clicked() {
+                        app.library_list = false;
+                    }
+                    if chip(ui, crate::tr!("ui-view-list"), app.library_list).clicked() {
+                        app.library_list = true;
+                    }
+                });
+            }
             ui.add_space(14.0);
             let pinned = (tab == LibTab::Playlists).then_some(app.pinned.as_slice());
             let order = super::collections::pinned_first(pinned.unwrap_or_default(), cards, app.find.cards(page, cards));
-            grid(ui, cards, &order, pinned, &mut app.actions);
+            grid(ui, cards, &order, pinned, app.library_list, &mut app.actions);
         }
     }
 }
@@ -3781,7 +3798,13 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 Some(State::Checking) => tr!("settings-checking-for-updates").to_owned(),
                 Some(State::UpToDate) => tr!("settings-up-to-date", version = crate::update::current_version()),
                 Some(State::Downloading { version, percent }) => tr!("settings-update-downloading", version = version.as_str(), percent = *percent),
-                Some(State::Ready { version, .. }) => tr!("settings-update-ready", version = version.as_str()),
+                Some(State::Ready { version, .. }) => {
+                    if cfg!(target_os = "android") {
+                        tr!("android-update-ready", version = version.as_str())
+                    } else {
+                        tr!("settings-update-ready", version = version.as_str())
+                    }
+                }
                 Some(State::Available { version, .. }) => tr!("settings-update-available", version = version.as_str(), step = crate::update::package_step()),
                 Some(State::RateLimited { until }) => {
                     let secs = until.saturating_duration_since(std::time::Instant::now()).as_secs();
@@ -3791,7 +3814,9 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 _ => tr!("settings-version", version = crate::update::current_version()),
             }
         };
-        let auto_desc = if crate::update::packaged() {
+        let auto_desc = if cfg!(target_os = "android") {
+            tr!("android-automatic-updates-desc")
+        } else if crate::update::packaged() {
             tr!("settings-automatic-updates-desc-packaged")
         } else {
             tr!("settings-automatic-updates-desc")
@@ -3824,7 +3849,10 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 return;
             }
             match &state {
-                Some(State::Ready { .. }) => restart = pill(ui, tr!("settings-restart-to-update"), Some(icon::SPARKLES), true).clicked(),
+                Some(State::Ready { .. }) => {
+                    let label = if cfg!(target_os = "android") { tr!("android-install-update") } else { tr!("settings-restart-to-update") };
+                    restart = pill(ui, label, Some(icon::SPARKLES), true).clicked();
+                }
                 // A Flatpak has nothing to download: Flatpak updates it.
                 Some(State::Available { url, .. }) if !crate::update::flatpak() => {
                     if pill(ui, tr!("settings-download"), Some(icon::SPARKLES), true).clicked() {

@@ -368,10 +368,18 @@ impl App {
             // An idle app doesn't repaint on its own: wake up when the next check is due.
             ctx.request_repaint_after(Duration::from_secs_f64((next - now).max(0.5) + 0.1));
         }
+        #[cfg(target_os = "android")]
+        if let Some(error) = crate::android::take_update_error() {
+            self.toast(crate::tr!("android-update-failed", error = error));
+        }
         match u.state() {
             State::Ready { version, .. } if !self.update_announced => {
                 self.update_announced = true;
-                self.notes_dialog = Some(notes::NotesDialog { version, ready: true });
+                if cfg!(target_os = "android") {
+                    u.install(true);
+                } else {
+                    self.notes_dialog = Some(notes::NotesDialog { version, ready: true });
+                }
             }
             // A packaged copy (.deb, .rpm, Arch, Flatpak): once per version, not every launch (the sidebar keeps saying so).
             State::Available { version, .. } if !self.update_announced && self.update_seen.as_ref() != Some(&version) => {
@@ -400,9 +408,20 @@ impl App {
     }
 
     /// Close the app so the downloaded update installs, then relaunch it.
+    /// On Android, hands the APK straight to PackageInstaller while the app stays open.
     pub(super) fn restart_to_update(&mut self, ctx: &egui::Context) {
-        self.restart_for_update = true;
-        self.quit(ctx);
+        #[cfg(target_os = "android")]
+        {
+            let _ = ctx;
+            if let Some(u) = &self.updater {
+                u.install(true);
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.restart_for_update = true;
+            self.quit(ctx);
+        }
     }
 
     /// Close and start again, e.g. so a new proxy setting takes effect.

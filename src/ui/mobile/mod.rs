@@ -103,6 +103,12 @@ pub(super) fn shell(app: &mut App, ui: &mut Ui, over_np: Option<egui::LayerId>, 
     // It opens on the cover: the panel the desktop keeps beside it is a sheet here.
     if app.np_open && !app.mobile.np_was_open {
         app.np_tab = NpTab::Art;
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+            m.stop_text_input();
+        });
     }
     app.mobile.np_was_open = app.np_open;
     let accent = app.accent_color();

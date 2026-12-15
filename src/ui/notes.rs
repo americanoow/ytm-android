@@ -300,7 +300,11 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
             let sub = if available.is_some() {
                 crate::tr!("window-notes-status", version = crate::update::current_version(), step = crate::update::package_step())
             } else if ready {
-                crate::tr!("window-installed-when-closed", version = d.version.as_str())
+                if cfg!(target_os = "android") {
+                    crate::tr!("android-update-ready", version = d.version.as_str())
+                } else {
+                    crate::tr!("window-installed-when-closed", version = d.version.as_str())
+                }
             } else if d.version == crate::update::current_version() {
                 crate::tr!("window-current-version").to_owned()
             } else {
@@ -340,7 +344,8 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
                 } else if available.is_some() {
                     close = widgets::pill(ui, crate::tr!("ui-close"), None, true).clicked();
                 } else if ready {
-                    restart = widgets::pill(ui, crate::tr!("settings-restart-to-update"), None, true).clicked();
+                    let label = if cfg!(target_os = "android") { crate::tr!("android-install-update") } else { crate::tr!("settings-restart-to-update") };
+                    restart = widgets::pill(ui, label, None, true).clicked();
                     close = widgets::pill(ui, crate::tr!("window-later"), None, false).clicked();
                 } else {
                     close = widgets::pill(ui, crate::tr!("ui-close"), None, true).clicked();
@@ -355,6 +360,63 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         app.notes_dialog = None;
         app.restart_to_update(ctx);
     }
+}
+
+/// On Android, shows a progress overlay on screen while an update downloads and installs
+/// automatically, without asking the listener to confirm a dialog inside the app.
+pub fn updating(app: &App, ctx: &egui::Context) {
+    #[cfg(target_os = "android")]
+    let installing = crate::android::update_installing();
+    #[cfg(not(target_os = "android"))]
+    let installing = false;
+    if !cfg!(target_os = "android") {
+        return;
+    }
+    let progress = match app.updater.as_ref().map(|u| u.state()) {
+        Some(crate::update::State::Downloading { version, percent }) => Some((version, Some(percent))),
+        Some(crate::update::State::Ready { version, .. }) if installing => Some((version, None)),
+        _ => None,
+    };
+    let Some((version, percent)) = progress else { return };
+    let accent = app.accent_color();
+    let id = egui::Id::unique("android-updating-overlay");
+    widgets::modal_extras(ctx, id);
+    egui::Modal::new(id).frame(surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
+        let w = 320.0_f32.min(ctx.content_rect().width() - 48.0);
+        ui.set_width(w);
+        egui::Frame::new().inner_margin(Margin { left: 24, right: 24, top: 22, bottom: 22 }).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                widgets::loader(ui);
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new(crate::tr!("android-updating")).font(theme::bold(20.0)).color(theme::text()));
+            });
+            ui.add_space(10.0);
+            let status = match percent {
+                Some(p) => crate::tr!("settings-update-downloading", version = version.as_str(), percent = p),
+                None => crate::tr!("android-installing-update", version = version.as_str()),
+            };
+            ui.label(egui::RichText::new(status).font(theme::regular(13.5)).color(theme::text_dim()));
+            ui.add_space(14.0);
+            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), egui::Sense::hover());
+            ui.painter().rect_filled(bar, 3.0, theme::glass(0.14));
+            match percent {
+                Some(p) => {
+                    let frac = (f32::from(p) / 100.0).clamp(0.0, 1.0);
+                    let fill = egui::Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height()));
+                    ui.painter().rect_filled(fill, 3.0, accent);
+                }
+                None => {
+                    let t = (ui.input(|i| i.time) as f32 * 0.9) % 1.4;
+                    let span = 0.35;
+                    let start = (t - span).clamp(0.0, 1.0);
+                    let end = t.clamp(0.0, 1.0);
+                    let fill = egui::Rect::from_min_max(egui::pos2(bar.left() + bar.width() * start, bar.top()), egui::pos2(bar.left() + bar.width() * end, bar.bottom()));
+                    ui.painter().rect_filled(fill, 3.0, accent);
+                    ctx.request_repaint();
+                }
+            }
+        });
+    });
 }
 
 /// "Updated to X" in the corner on the first launch of a new version.

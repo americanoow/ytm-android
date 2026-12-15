@@ -44,10 +44,21 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
         ui.painter().text(pos2(full.left() + 16.0, cy), Align2::LEFT_CENTER, "Music", theme::bold(22.0), theme::text());
     }
     let mut right = full.right() - EDGE - size.x;
-    account(app, ui, slot(right));
+    let ready_update = app.updater.as_ref().and_then(|u| match u.state() {
+        crate::update::State::Ready { version, .. } => Some(version),
+        _ => None,
+    });
+    account(app, ui, slot(right), ready_update.as_deref());
     right -= size.x;
     if super::button(ui, slot(right), icon::SEARCH, 21.0, crate::tr!("nav-search"), theme::text()).clicked() {
         super::open_search(app);
+    }
+    if let Some(version) = ready_update {
+        right -= size.x;
+        let label = if cfg!(target_os = "android") { crate::tr!("android-install-update") } else { crate::tr!("settings-restart-to-update") };
+        if super::button(ui, slot(right), icon::SPARKLES, 20.0, label, app.accent_color()).clicked() {
+            app.notes_dialog = Some(super::super::notes::NotesDialog { version, ready: true });
+        }
     }
     if app.loading {
         let r = Rect::from_center_size(pos2(right - 16.0, cy), vec2(20.0, 20.0));
@@ -57,11 +68,17 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
 }
 
 /// The account's picture, opening what the desktop's sidebar has and the bottom bar doesn't.
-fn account(app: &mut App, ui: &mut Ui, r: Rect) {
+fn account(app: &mut App, ui: &mut Ui, r: Rect, ready_update: Option<&str>) {
     let resp = named(ui.interact(r, ui.scope_id().with("mobile-account"), Sense::click()), crate::tr!("settings-account"));
     shell::paint_account(app, ui, Rect::from_center_size(r.center(), vec2(32.0, 32.0)), 16.0);
     menu_popup(&resp).show(|ui| {
         widgets::menu_body(ui, 220.0);
+        if let Some(version) = ready_update {
+            let label = if cfg!(target_os = "android") { crate::tr!("android-install-update") } else { crate::tr!("settings-restart-to-update") };
+            if menu_action(ui, Some(icon::SPARKLES), label) {
+                app.notes_dialog = Some(super::super::notes::NotesDialog { version: version.to_owned(), ready: true });
+            }
+        }
         if menu_action(ui, Some(icon::USER), crate::tr!("settings-account")) {
             shell::open_account(app);
         }

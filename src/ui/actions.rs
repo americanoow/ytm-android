@@ -313,7 +313,11 @@ impl App {
                 self.backend.request(Req::Download { track, for_video });
             }
             Action::DownloadMany(target, title, tracks) => {
-                self.backend.request(Req::DownloadMany { target, title, tracks, confirmed: false, kept: None });
+                // Downloading a playlist keeps it downloaded, so songs added later come too.
+                match &target {
+                    Some(Target::Playlist(id)) if self.logged_in && id.starts_with("PL") && !self.keeps_downloaded(id) => self.keep_downloaded(id, true),
+                    _ => self.backend.request(Req::DownloadMany { target, title, tracks, confirmed: false, kept: None }),
+                }
             }
             Action::CancelDownload(key) => {
                 // Kept downloaded, it would start again at the next launch.
