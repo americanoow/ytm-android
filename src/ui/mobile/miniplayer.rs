@@ -65,7 +65,7 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
     let mut song = ui.new_child(UiBuilder::new().max_rect(full));
     song.set_clip_rect(full.with_max_x(right - 4.0).intersect(ui.clip_rect()));
     let ui = &mut song;
-    widgets::paint_cover(ui, art.translate(vec2(slide, 0.0)), &track.thumbs, 6.0, 1.0);
+    widgets::paint_song_cover(ui, art.translate(vec2(slide, 0.0)), &track, 6.0);
     let x = art.right() + 12.0;
     let room = right - 8.0 - x;
     let x = x + slide;

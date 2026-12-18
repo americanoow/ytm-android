@@ -104,7 +104,7 @@ pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
         let art = art.translate(vec2(slide, 0.0));
         let radius = theme::card_radius() + 4.0;
         widgets::soft_shadow(ui, art.translate(vec2(0.0, 12.0)), radius, 32.0, 0.45);
-        widgets::paint_cover(ui, art, &track.thumbs, radius, 1.0);
+        widgets::paint_song_cover(ui, art, &track, radius);
         // The animated cover over the still one, faded in once it's moving.
         let drawn = (side * ui.ctx().pixels_per_point()) as u32;
         if let Some((tex, shown)) = nowplaying::cover_clip(app, ui.ctx(), &track, drawn, now) {
