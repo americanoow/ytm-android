@@ -31,7 +31,7 @@ const RETRIES: u32 = 6;
 const STALL: Duration = Duration::from_secs(20);
 /// googlevideo occasionally starts rejecting a URL partway through (HTTP 403);
 /// a freshly resolved URL for the same video resumes the download.
-const MAX_REFRESHES: u32 = 2;
+pub(crate) const MAX_REFRESHES: u32 = 2;
 /// A prefetch only fetches this much (~10 s of audio at 256 kbps, two HLS segments)
 /// until playback actually opens it: enough to start at once, without holding a whole
 /// extra song in memory.
@@ -673,7 +673,7 @@ pub async fn download_behind(http: reqwest::Client, media: Media, ua: String, sh
     shared.done.send_replace(true);
 }
 
-fn is_forbidden(e: &anyhow::Error) -> bool {
+pub(crate) fn is_forbidden(e: &anyhow::Error) -> bool {
     e.is::<SimulatedRefusal>()
         || e.downcast_ref::<reqwest::Error>()
             .and_then(reqwest::Error::status)
