@@ -703,7 +703,14 @@ fn sync(app: &mut App) {
     }
     let target = tick.position_at(at);
     if app.jam.loaded.as_deref() != Some(tick.vid.as_str()) || app.resume_at.is_some() {
+        let ours = app.jam.loaded.is_some() && app.resume_at.is_none() && !app.buffering && app.playing();
+        let left = app.audio.status.duration().map(|d| d.saturating_sub(app.audio.status.position()));
+        // Ours was ending when the room moved on: for the listening history, it played out.
+        let ended = ours && left.is_some_and(|l| l < Duration::from_secs(3));
         if tick.playing {
+            if ended {
+                app.listening.end(crate::history::End::Done);
+            }
             // Opened a little ahead: by the time it starts, the host is there.
             let ahead = Duration::from_millis(app.jam.load_ms);
             // Joining a song counts as a play; catching up on the same one doesn't.
@@ -713,6 +720,9 @@ fn sync(app: &mut App) {
             app.jam.load_started = Some(Instant::now());
             app.play_current_at(target + ahead, report);
         } else if app.jam.loaded.as_deref() != Some(tick.vid.as_str()) || app.resume_at != Some(target) {
+            if ended {
+                app.listening.end(crate::history::End::Done);
+            }
             // Paused: show the song at the host's position without loading it.
             app.audio.send(AudioCmd::Stop);
             app.jam.loaded = None;

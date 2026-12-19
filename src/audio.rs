@@ -119,66 +119,11 @@ pub struct AudioStatus {
     fade_in_ms: AtomicU32,
     /// The length its stream gave, 0 when it gave none (`duration_ms` then keeps the UI's).
     stream_ms: AtomicU64,
-    /// f32 bits
-    volume: AtomicU32,
-    /// The app's own volume, kept aside while an AirPlay speaker's is on the slider: its
-    /// f32 bits with bit 32 set, 0 when there's none (see `kept`).
-    kept_volume: AtomicU64,
-    /// The `Normalize` level songs are brought to.
-    normalize: AtomicU8,
-    /// The limiter's on, for songs normalization turns up.
-    limit: Arc<AtomicBool>,
-    /// What normalization does to the playing song, in dB (f32 bits); NaN when it does
-    /// nothing (off, or YouTube gave no loudness for it).
-    norm_db: AtomicU32,
-    /// Current normalization gain being applied by the active `Meter` (f32 bits; 0 = unset),
-    /// so a gapless next track glides smoothly from the previous song's gain instead of stepping.
-    active_norm: AtomicU32,
-    /// The volume slider follows loudness (cubic) rather than amplitude.
-    log_volume: AtomicBool,
-    /// Smoothed output loudness 0..1 (f32 bits), for audio-reactive visuals.
-    level: AtomicU32,
-    /// The visualizer's bars (see `spectrum`), measured only while it's on.
-    spectrum: spectrum::Bars,
-    spectrum_on: AtomicBool,
-    /// How far the output device runs behind the decoder (its buffer), in ms.
-    latency_ms: AtomicU32,
-    /// Cast runs a burst ahead, so the published position already allows for its buffer.
-    cast_clock: AtomicBool,
-    /// How the network speakers picked are doing, for "Play on" to show.
-    remote: std::sync::Mutex<RemoteState>,
-    /// Crossfade length in ms; 0 = off.
-    crossfade_ms: AtomicU32,
-    /// The sleep timer waits for the song's end: nothing runs into the next song (no
-    /// crossfade's `Ending`), so it plays out and ends with `Finished`. Anything that would
-    /// start the next song early has to check this.
-    pub stop_at_end: AtomicBool,
-    /// Chain consecutive songs sample-accurately without a gap (Settings â€º Playback).
-    gapless: AtomicBool,
-    /// Paused, or on the way there: songs fade to silence, and back up when it's cleared
-    /// (see `Meter`).
-    hushed: AtomicBool,
-    /// How far that fade has turned the playing song down, 0..1 (f32 bits), for a decoder
-    /// put in meanwhile (a seek's) to carry on from.
-    faded: AtomicU32,
-    /// Counts the players pausing outright: a song coming back from that fades in from
-    /// silence, whatever its fade had got to (a pause cut short by a stalled download, or
-    /// by headphones unplugged).
-    silenced: AtomicU32,
-    /// Pausing and playing again are instant, with no fade (Settings â€º Sound).
-    instant_pause: AtomicBool,
-    /// A song ends where it goes silent for good (Settings â€º Playback).
-    skip_silence: AtomicBool,
-    /// The equalizer's settings, applied to everything on its way to the device.
-    eq: Arc<eq::EqParams>,
-    /// Crossfeed, mono and balance, after the equalizer.
-    stereo: Arc<stereo::StereoParams>,
-    /// The bass boost, then the reverb, between the equalizer and those.
-    bass: Arc<bass::BassParams>,
-    reverb: Arc<reverb::ReverbParams>,
-    /// The speed and pitch of the song the app is on. Another song comes with its own
-    /// (`AudioHandle::use_speed`); one still fading out keeps the one it had.
-    speed: std::sync::Mutex<Arc<tempo::Speed>>,
+    /// Song time played on, in µs, over every song: grows only as a song plays through,
+    /// never with a seek or while paused, for the listening history.
+    listened_us: AtomicU64,
+    /// `(generation, listened_us)` as the engine last started a song.
+    listen_mark: std::sync::Mutex<(u64, u64)>,
 }
 
 impl AudioStatus {
@@ -279,6 +224,35 @@ impl AudioStatus {
     /// The visualizer's bars, 0..1 each, low to high.
     pub fn spectrum(&self) -> [f32; spectrum::BARS] {
         std::array::from_fn(|i| f32::from_bits(self.spectrum[i].load(Ordering::Relaxed)))
+    }
+
+    /// Song time played on so far, in µs, over every song (see `listened_since`).
+    pub fn listened_us(&self) -> u64 {
+        self.listened_us.load(Ordering::Relaxed)
+    }
+
+    /// `listened_us` as `generation` started playing; `None` until it has (or once
+    /// another has started).
+    pub fn listened_since(&self, generation: u64) -> Option<u64> {
+        let (g, at) = *self.listen_mark.lock().unwrap();
+        (g == generation).then_some(at)
+    }
+
+    pub(crate) fn mark_listen(&self, generation: u64) {
+        *self.listen_mark.lock().unwrap() = (generation, self.listened_us());
+    }
+
+    /// Count the playing song's progress since `last` (same song, moved forward a little:
+    /// a seek or a new song counts nothing).
+    fn count_listened(&self, generation: u64, pos: Duration, last: &mut Option<(u64, Duration)>) {
+        if let Some((g, was)) = *last
+            && g == generation
+            && pos > was
+            && pos - was < Duration::from_secs(2)
+        {
+            self.listened_us.fetch_add((pos - was).as_micros() as u64, Ordering::Relaxed);
+        }
+        *last = Some((generation, pos));
     }
 
     fn set_position(&self, ms: u64) {
@@ -1863,6 +1837,8 @@ fn run(
     let mut held = false;
     // Whether the volume was the speaker's, last time round: it changes hands with the output.
     let mut on_speaker = false;
+    // The song and position last counted toward `listened_us`.
+    let mut listened_at: Option<(u64, Duration)> = None;
     loop {
         // Poll while playing so the position stays fresh and the end is noticed; idle otherwise,
         // waking to let go of the device.
@@ -1964,6 +1940,7 @@ fn run(
                 ending_sent = false;
                 status.stream_ms.store(s.duration_ms, Ordering::Relaxed);
                 status.fade_in_ms.store(fade_in, Ordering::Relaxed);
+                status.mark_listen(generation);
                 status.started_gen.store(generation, Ordering::Release);
                 status.playing.store(true, Ordering::Relaxed);
             }
@@ -2036,6 +2013,7 @@ fn run(
                 length = status.duration();
                 show_norm(&status, Some(&q.shared));
                 status.stream_ms.store(q.shared.duration_ms, Ordering::Relaxed);
+                status.mark_listen(q.generation);
                 status.started_gen.store(q.generation, Ordering::Release);
                 status.set_position(status.playback_position(song_pos(&song_ms), position_start).as_millis() as u64);
                 status.playing.store(true, Ordering::Relaxed);
@@ -2503,6 +2481,7 @@ fn run(
         }
         if current != 0 {
             let pos = song_pos(&song_ms);
+            status.count_listened(current, pos, &mut listened_at);
             let published = if status.cast_clock.load(Ordering::Relaxed) {
                 rewind.unwrap_or_else(|| status.heard_position(pos, position_start))
             } else {
@@ -2610,6 +2589,40 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_playing_on_counts_as_listened() {
+        let status = AudioStatus::default();
+        let mut last = None;
+        let s = Duration::from_secs;
+        status.mark_listen(1);
+        for p in [0, 1, 2, 3] {
+            status.count_listened(1, s(p), &mut last);
+        }
+        // A seek past half the song counts nothing, nor going back.
+        status.count_listened(1, s(120), &mut last);
+        status.count_listened(1, s(121), &mut last);
+        status.count_listened(1, s(10), &mut last);
+        // Nor a paused song standing still.
+        status.count_listened(1, s(10), &mut last);
+        assert_eq!(status.listened_us(), 4_000_000);
+        assert_eq!(status.listened_since(1), Some(0));
+        // The next song's start isn't the last one's progress.
+        status.mark_listen(2);
+        status.count_listened(2, s(1), &mut last);
+        status.count_listened(2, s(2), &mut last);
+        assert_eq!(status.listened_since(2), Some(4_000_000));
+        assert_eq!(status.listened_since(1), None);
+        assert_eq!(status.listened_us(), 5_000_000);
+    }
+
+    #[test]
+    fn surround_outputs_open_as_stereo() {
+        assert_eq!(output_channels(1), 1);
+        assert_eq!(output_channels(2), 2);
+        assert_eq!(output_channels(6), 2);
+        assert_eq!(output_channels(8), 2);
+    }
 
     #[test]
     fn cast_position_accounts_for_the_burst_and_stays_at_the_seek_target_until_playback() {

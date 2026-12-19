@@ -32,7 +32,8 @@ impl App {
         }
         while let Ok(ev) = self.ch.audio_rx.try_recv() {
             match ev {
-                AudioEvent::Finished { generation } if generation == self.generation && self.jam.guest() => {}
+                AudioEvent::Started { generation } => self.queue.confirm_playback(generation),
+                AudioEvent::Finished { generation } if generation == self.generation && self.jam.guest() => self.listening.end(crate::history::End::Done),
                 AudioEvent::Finished { generation } if generation == self.generation && self.sleep == Some(Sleep::SongEnd) => {
                     self.left_at_end();
                     self.sleep_at_song_end();
@@ -68,11 +69,7 @@ impl App {
                 AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.sleep != Some(Sleep::SongEnd) && self.ab_stretch().is_some() => {}
                 AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.sleep != Some(Sleep::SongEnd) => {
                     self.handoff = true;
-                    if self.repeats_one() {
-                        self.play_current();
-                    } else {
-                        self.next();
-                    }
+                    self.go_on_from_end();
                     self.handoff = false;
                 }
                 AudioEvent::Ending { .. } => {}
@@ -1072,6 +1069,8 @@ impl App {
             if offer_backup_at.is_some_and(|at| self.offer_backup_stream(at)) {
                 return;
             }
+            // Broken off, not moved on from, when it's skipped below.
+            self.listening.end(crate::history::End::Stopped);
             self.buffering = false;
             let title = self.current().map(|t| t.title.clone()).unwrap_or_default();
             let has_next = !self.queue.at_end_past(&self.hiding) && self.queue.index.is_some();

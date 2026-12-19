@@ -34,6 +34,7 @@ mod images;
 mod jam;
 mod innertube;
 mod jsc;
+mod history;
 mod lastfm;
 mod monthtop;
 mod scrobble_store;

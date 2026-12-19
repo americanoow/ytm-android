@@ -367,14 +367,8 @@ enum Dialog {
     ConfirmDeleteUpload { entity: String, title: String },
     /// Clearing the cache (Settings › Storage), asked about first.
     ConfirmClearCache,
-    /// An add YouTube Music refused, as some of `tracks` are in the playlist already:
-    /// add them anyway, skip those, or not. `duplicates` names them, by title, when known.
-    ConfirmAddDuplicates { playlist_id: String, playlist_title: String, tracks: Vec<Track>, duplicates: Vec<String> },
-    /// `info` until it loads; `busy` while a change is on its way; `confirm_off` asks
-    /// before turning collaboration off (that removes the collaborators).
-    Collaborate { id: String, info: Option<crate::ytm::Collaboration>, busy: bool, confirm_off: bool },
-    /// A song's length and credits (`track`).
-    SongInfo { track: Track, credits: SongCredits },
+    /// Clearing the listening history (Settings › Storage), asked about first.
+    ConfirmClearHistory,
 }
 
 /// Song info's credits: none to ask for (an upload), on their way, or as they came.
@@ -699,6 +693,9 @@ pub struct App {
     /// Settings › Account: the account counts as having YouTube Music Premium, for when
     /// the check misses it (#1220).
     music_premium: bool,
+    /// Settings › Storage › Keep listening history, and the history itself.
+    listening_on: bool,
+    listening: crate::history::History,
     /// Settings › Playback › Find speakers on your network, which network speakers need.
     local_network: bool,
     backup_prompt: BackupPrompt,
@@ -1135,6 +1132,9 @@ impl App {
         backend.set_backup_stream(backup_stream);
         let music_premium = get("music_premium").is_some_and(|v| v == "1");
         backend.set_music_premium(music_premium);
+        // On unless turned off: it stays on this computer. Test instances keep nothing.
+        let listening_on = get("listening_history").is_none_or(|v| v == "1");
+        let listening = crate::history::History::start(backend.data_dir(), audio.status.clone(), listening_on && crate::backend::reports_plays());
         let hide_explicit = get("hide_explicit").is_some_and(|v| v == "1");
         crate::listenbrainz::init(backend.data_dir());
         let restricted_mode = get("restricted_mode").is_some_and(|v| v == "1");
@@ -1291,6 +1291,8 @@ impl App {
             high_quality: get("high_quality").is_none_or(|v| v == "1"),
             backup_stream,
             music_premium,
+            listening_on,
+            listening,
             local_network: get("local_network").is_some_and(|v| v == "1"),
             backup_prompt: BackupPrompt::default(),
             reveal_backup_setting: false,
@@ -2186,6 +2188,7 @@ impl eframe::App for App {
         self.sync_discord(ctx);
         self.sync_song_notification(ctx);
         self.sync_scrobbles();
+        self.sync_history();
         self.sync_server_queue(refocused, now);
         self.tick_updates(ctx, now);
         let np = widgets::NowPlaying {
@@ -2693,6 +2696,7 @@ impl eframe::App for App {
         storage.set_string("high_quality", b(self.high_quality));
         storage.set_string("backup_stream", b(self.backup_stream));
         storage.set_string("music_premium", b(self.music_premium));
+        storage.set_string("listening_history", b(self.listening_on));
         storage.set_string("local_network", b(self.local_network));
         storage.set_string("play_songs", b(self.play_songs));
         storage.set_string("show_video", b(self.show_video));
@@ -2833,6 +2837,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.settle_now();
+        self.listening.quit();
         if let (Some(bg), Some(gl)) = (&self.bg, gl) {
             bg.destroy(gl);
             crate::shader::destroy_glass(gl);

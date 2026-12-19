@@ -156,6 +156,12 @@ impl Queue {
         self.index.is_some_and(|i| i + 1 >= self.entries.len())
     }
 
+    /// The song playing isn't from the list the queue was started from: autoplay, radio, or
+    /// added to the queue.
+    pub fn plays_elsewhere(&self) -> bool {
+        self.current().is_some_and(|t| self.elsewhere.contains(&t.id))
+    }
+
     /// Whether playback goes past `t`, one of the queue's songs: it's in `hidden`, and not
     /// asked for (`hidden_asked`).
     pub fn skips(&self, hidden: &Hidden, t: &Track) -> bool {
