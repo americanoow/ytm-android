@@ -143,6 +143,7 @@ pub async fn sign_in(http: &reqwest::Client) -> anyhow::Result<String> {
 static CANCELED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The sign-in window was closed without allowing ytm-rs: stop waiting for it.
+#[cfg(target_os = "android")]
 pub fn cancel_sign_in() {
     CANCELED.store(true, std::sync::atomic::Ordering::Relaxed);
 }

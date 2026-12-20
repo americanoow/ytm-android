@@ -62,7 +62,7 @@ impl Swipe {
 
 /// The drag area over the cover on a phone (mobile/player.rs).
 pub(super) fn cover_id() -> egui::Id {
-    egui::Id::new("np-cover-swipe")
+    egui::Id::unique("np-cover-swipe")
 }
 
 /// Swipes over `area` this frame: one up opens Now playing, one down closes it. `key`

@@ -1949,7 +1949,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
 /// Set while the rows being drawn are inside a shelf that scrolls sideways, where a drag
 /// sideways is the shelf's own.
 pub(super) fn in_shelf_id() -> egui::Id {
-    egui::Id::new("rows-in-sideways-shelf")
+    egui::Id::unique("rows-in-sideways-shelf")
 }
 
 /// A song row swiped sideways under a finger, as Spotify's are: to the right likes the
