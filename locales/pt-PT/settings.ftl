@@ -283,8 +283,6 @@ settings-app-icon-named = Ícone da aplicação: { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Deixa um plugin do Stream Deck neste computador controlar a reprodução.
 settings-lastfm-connected = A enviar o scrobble d o que toca no perfil de { $name }.
 settings-lastfm-allow = Autorize o ytm-rs na página do Last.fm que abriu no navegador.
 settings-lastfm-desc = Scrobble o que toca no seu perfil do Last.fm.

@@ -1208,8 +1208,12 @@ pub(super) fn search_field(app: &mut App, ui: &mut Ui, size: Vec2) {
             .desired_width(inner.width()),
     );
     app.search_rect = Some(rect);
-    if std::mem::take(&mut app.search_refocus) {
+    let held = app.search_hold.is_some_and(|until| std::time::Instant::now() < until);
+    if std::mem::take(&mut app.search_refocus) || held {
         edit.request_focus();
+    }
+    if held {
+        ui.ctx().request_repaint();
     }
     app.search_focused = edit.has_focus();
     if edit.gained_focus() && app.search_text.trim().is_empty() && app.logged_in {
@@ -1403,7 +1407,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                             }
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
                             let resp = named(resp, &term).on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || app.suggest_sel == Some(i), 0.1);
+                            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), under_pointer(&resp) || app.suggest_sel == Some(i), 0.1);
                             if follow == Some(i) {
                                 resp.scroll_to_me(None);
                             }
@@ -1481,7 +1485,7 @@ fn link_row(ui: &mut Ui, app: &mut App, link: Link) {
     let resp = match app.link_preview.as_ref().filter(|(l, _)| *l == link).map(|(_, song)| song.as_ref()) {
         Some(Ok(t)) if !(app.hide_explicit && t.explicit) => {
             let c = Card { title: t.title.clone(), subtitle: String::new(), thumbs: t.thumbs.clone(), target: Target::Song(t.clone()), round: false, links: Vec::new(), album: None };
-            hit_row(ui, item_radius, &c, &format!("{} • {hint}", t.artist_line()), true)
+            hit_row(ui, item_radius, &c, &format!("{} • {hint}", t.artist_line()), true, None, &mut Vec::new())
         }
         // Not looked up yet, or nothing to show for it.
         preview => {
@@ -1523,17 +1527,39 @@ fn drop_focus(ctx: &egui::Context) {
     });
 }
 
+/// Whether the pointer is on a row of the dropdown, for its highlight. A finger isn't: one
+/// scrolling the list passes over rows, and lighting each as it goes looks like picking them.
+fn under_pointer(resp: &egui::Response) -> bool {
+    !cfg!(target_os = "android") && resp.contains_pointer()
+}
+
 /// Whether a row of the dropdown is picked: on the main button's press, not its click, as the
 /// text box loses its focus (hiding this) on the release first. A right-click picks nothing.
 fn pick(resp: &egui::Response) -> bool {
+    // A finger that scrolls the list passes over rows, and a press picks too early for it.
+    // The list is held open for the press (`forget_held`), so the release can still pick.
+    if cfg!(target_os = "android") {
+        return resp.clicked();
+    }
     resp.clicked() || (resp.is_pointer_button_down_on() && resp.ctx.input(|i| i.pointer.primary_down()))
 }
 
 /// A row of the dropdown: a card's art and title, with `line` under it.
-fn hit_row(ui: &mut Ui, item_radius: f32, c: &Card, line: &str, lit: bool) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+/// A song's can be swiped sideways by a finger, as its rows elsewhere: `song` is the song, and
+/// whether it's liked, with the accent for the queue's side.
+fn hit_row(ui: &mut Ui, item_radius: f32, c: &Card, line: &str, lit: bool, song: Option<(&crate::model::Track, bool, Color32)>, acts: &mut Vec<Action>) -> egui::Response {
+    let (home, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
     let resp = named(resp, &c.title).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || lit, 0.1);
+    // The whole row goes with the finger.
+    let swiping = song.filter(|_| super::form::metrics(ui.ctx()).is_some()).and_then(|(t, liked, _)| widgets::swipe_song(ui, resp.id, home, liked, t, acts));
+    let r = match (swiping, song) {
+        (Some(dx), Some((_, liked, accent))) => {
+            widgets::swipe_band(ui, home, dx, accent, liked);
+            home.translate(vec2(dx.clamp(-home.width(), home.width()), 0.0))
+        }
+        _ => home,
+    };
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), under_pointer(&resp) || lit, 0.1);
     ui.painter().rect_filled(r, item_radius, theme::glass(0.08 * h));
     let art = Rect::from_center_size(pos2(r.left() + 30.0, r.center().y), Vec2::splat(40.0));
     let radius = if c.round { 20.0 } else { theme::thumb_radius().min(6.0) };
@@ -1564,7 +1590,11 @@ fn suggested_hits(ui: &mut Ui, app: &mut App, follow: Option<usize>) {
     // Whether a pick from a row's menu opens a page or a dialog.
     let mut acted = None;
     for (j, c) in hits.into_iter().enumerate() {
-        let resp = hit_row(ui, item_radius, &c, &hit_line(&c), app.suggest_sel == Some(first + j));
+        let song = match &c.target {
+            Target::Song(t) => Some((t, app.liked.contains(&t.id), app.accent_color())),
+            _ => None,
+        };
+        let resp = hit_row(ui, item_radius, &c, &hit_line(&c), app.suggest_sel == Some(first + j), song, &mut app.actions);
         if follow == Some(first + j) {
             resp.scroll_to_me(None);
         }
@@ -2710,6 +2740,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     }
     ui.add_space(6.0);
     // A new current song (or a new queue) brings it back to the top of the list.
+    let queue_scroll_id = ui.make_persistent_id(("queue", salt));
     let mut area = egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false);
     let shown = egui::Id::unique(("queue-at", salt));
     let at = (app.queue.index, app.queue.current().map(|t| t.id.clone()));
@@ -2718,7 +2749,8 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
         area = area.vertical_scroll_offset(start as f32 * widgets::row_height(ui));
     }
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("in-queue"), differs));
-    area.show(ui, |ui| {
+    let qout = area.show(ui, |ui| {
+        widgets::android_fling(ui, queue_scroll_id);
         let accent = app.accent_color();
         let (queue_state, liked, acts, has_current, drag) = (&app.queue, &app.liked, &mut app.actions, app.queue.index.is_some(), &mut app.row_drag);
         let queue = &queue_state.entries;
@@ -2756,6 +2788,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
             acts.push(Action::QueueInsert { gap, track });
         }
     });
+    widgets::finish_fling(ui.ctx(), qout.id, qout.state.clamped_offset().y, qout.content_size.y - qout.inner_rect.height());
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("in-queue"), false));
 }
 
@@ -2809,10 +2842,18 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
                 .inner_margin(egui::Margin::symmetric(18, 12))
                 .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shade(0.45) })
                 .show(ui, |ui| {
-                    ui.set_max_width(520.0);
+                    // Never wider than the screen (a phone's is narrower than 520), less the frame's
+                    // own margins and some air: a long message wraps instead of running off both edges.
+                    let room = (screen.width() - 32.0 - 36.0).max(120.0);
+                    ui.set_max_width(520.0_f32.min(room));
                     let color = crate::preset::hex(&tl.text_color).filter(|_| !theme::light()).unwrap_or_else(theme::text);
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(msg.as_str()).font(theme::regular(14.0)).color(color));
+                        // Keeps its Undo in view: the words take what's left of the row.
+                        let words = (ui.max_rect().width() - if undo { 64.0 } else { 0.0 }).max(80.0);
+                        ui.scope(|ui| {
+                            ui.set_max_width(words);
+                            ui.add(egui::Label::new(egui::RichText::new(msg.as_str()).font(theme::regular(14.0)).color(color)).wrap());
+                        });
                         if undo {
                             ui.add_space(10.0);
                             let text = ui.painter().layout_no_wrap(crate::tr!("ui-undo").to_owned(), theme::semibold(14.0), color);

@@ -44,6 +44,6 @@ phones, turn off Auto Blocker (Settings › Security and privacy) if it refuses.
 **Sign in** opens Google's own sign-in page in a web view, where you give the account, its
 password and any second step. Once YouTube Music loads, the app keeps that session's
 cookies in its private folder and clears the view. Google can refuse sign-ins from a web
-view at any time. Moving playlists from Spotify asks for its `sp_dc` cookie, pasted from a
-browser: it's as good as the password, so don't send it through anything you don't trust.
+view at any time. Moving playlists from Spotify opens Spotify's sign-in page the same way,
+and keeps its `sp_dc` cookie.
 

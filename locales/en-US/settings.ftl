@@ -343,8 +343,6 @@ settings-app-icon-warp = Warp
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Let a Stream Deck plugin on this computer control playback.
 settings-lastfm-connected = Scrobbling what you play to { $name }'s profile.
 settings-lastfm-allow = Allow ytm-rs on the Last.fm page that opened in your browser.
 # After "Last.fm: ", when signing in wasn't allowed on that page in time.

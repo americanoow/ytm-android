@@ -283,8 +283,6 @@ settings-app-icon-named = Icône de l’application : { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Autorise un module Stream Deck de cet ordinateur à contrôler la lecture.
 settings-lastfm-connected = Les écoutes sont scrobblées sur le profil de { $name }.
 settings-lastfm-allow = Autorisez ytm-rs sur la page Last.fm ouverte dans votre navigateur.
 settings-lastfm-desc = Scrobblez vos écoutes sur votre profil Last.fm.

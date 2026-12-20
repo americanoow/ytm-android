@@ -55,9 +55,15 @@ public class MainActivity extends NativeActivity {
     private KeyboardView keyboard;
 
     private final Runnable askForKeyboard = () -> {
-        if (keyboard.active) {
-            inputMethod().showSoftInput(keyboard, 0);
+        if (!keyboard.active) {
+            return;
         }
+        // Switched off and on again, the view may have no input connection, and the system
+        // then ignores the request: start one.
+        if (!keyboard.connected) {
+            inputMethod().restartInput(keyboard);
+        }
+        inputMethod().showSoftInput(keyboard, 0);
     };
 
     static native void nativeText(String text);
@@ -360,6 +366,11 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> DownloadService.update(this, title, done, total));
     }
 
+    /** The heart of the song playing, for the notification (src/android/mod.rs). */
+    public void mediaLiked(boolean available, boolean liked, String label) {
+        runOnUiThread(() -> PlaybackService.liked(available, liked, label));
+    }
+
     public void mediaState(int state, long positionMs) {
         runOnUiThread(() -> PlaybackService.state(this, state, positionMs));
     }
@@ -368,8 +379,16 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> SignIn.google(this));
     }
 
-    public void signIn(String title, String paste, String hint, String confirm, String cancel) {
-        runOnUiThread(() -> SignIn.paste(this, title, paste, hint, confirm, cancel));
+    public void signInSpotify() {
+        runOnUiThread(() -> SignIn.spotify(this));
+    }
+
+    public void signInLastfm(String address) {
+        runOnUiThread(() -> SignIn.lastfm(this, address));
+    }
+
+    public void closeSignIn() {
+        runOnUiThread(SignIn::close);
     }
 
     static void reportUpdateCanceled() {
@@ -469,6 +488,9 @@ public class MainActivity extends NativeActivity {
         /** True only while a text field in the app is actively being edited. */
         boolean active;
 
+        /** The system has an input connection to it. */
+        boolean connected;
+
         KeyboardView(Context context) {
             super(context);
             setActive(false);
@@ -479,6 +501,7 @@ public class MainActivity extends NativeActivity {
             setFocusable(active);
             setFocusableInTouchMode(active);
             if (!active) {
+                connected = false;
                 clearFocus();
             }
         }
@@ -493,6 +516,7 @@ public class MainActivity extends NativeActivity {
             if (!active) {
                 return null;
             }
+            connected = true;
             info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             info.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
             return new Typing(this);

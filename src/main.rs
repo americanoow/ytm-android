@@ -34,6 +34,7 @@ mod jam;
 mod innertube;
 mod jsc;
 mod lastfm;
+mod monthtop;
 mod scrobble_store;
 #[cfg(test)]
 mod scrobble_tests;

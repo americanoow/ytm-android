@@ -60,13 +60,20 @@ impl Swipe {
     }
 }
 
+/// The drag area over the cover on a phone (mobile/player.rs).
+pub(super) fn cover_id() -> egui::Id {
+    egui::Id::new("np-cover-swipe")
+}
+
 /// Swipes over `area` this frame: one up opens Now playing, one down closes it. `key`
 /// keeps each area's finger apart. A drag something there took for itself isn't a swipe,
 /// except one taken by `under`, what only swallows input beneath (Now playing's sheet).
 pub(super) fn swipe(app: &mut App, ctx: &egui::Context, area: Rect, key: &str, under: Option<egui::Id>) {
     let id = egui::Id::unique(("swipe", key));
     let (events, now) = ctx.input(|i| (i.events.clone(), i.time));
-    let dragging = ctx.dragged_id().is_some_and(|d| Some(d) != under);
+    // The cover of Now playing on a phone takes drags too, to change the song: one going down
+    // is still a swipe to close.
+    let dragging = ctx.dragged_id().is_some_and(|d| Some(d) != under && d != cover_id());
     if !events.iter().any(|e| matches!(e, Event::Touch { .. })) && ctx.data(|d| d.get_temp::<Swipe>(id)).is_none_or(|s| s.start.is_none()) {
         // No finger on the area: nothing to do (and nothing for a mouse, ever).
         return;

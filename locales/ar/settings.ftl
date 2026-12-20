@@ -283,8 +283,6 @@ settings-app-icon-named = أيقونة التطبيق: { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = السماح لإضافة Stream Deck على هذا الجهاز بالتحكم في التشغيل.
 settings-lastfm-connected = إرسال سجل ما تشغّله إلى ملف { $name } الشخصي.
 settings-lastfm-allow = اسمح لـ ytm-rs في صفحة Last.fm التي فُتحت في متصفحك.
 settings-lastfm-desc = إرسال سجل ما تشغّله إلى ملفك الشخصي على Last.fm.

@@ -283,8 +283,6 @@ settings-app-icon-named = Uygulama simgesi: { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Bu bilgisayardaki bir Stream Deck eklentisinin oynatmayı kontrol etmesine izin verin.
 settings-lastfm-connected = Oynadığınız içerik { $name }'nin profiline aktarılıyor.
 settings-lastfm-allow = Tarayıcınızda açılan Last.fm sayfasında ytm-rs'ye izin verin.
 settings-lastfm-desc = Oynattığınız şeyi Last.fm profilinize scrobble yapın.

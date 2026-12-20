@@ -42,5 +42,4 @@ status-signed-out = ログアウトしました
 status-switched-channel = { $name } に切り替えました
 status-skipped-track = 「{ $title }」をスキップしました：{ $reason }
 status-track-failed = 「{ $title }」を再生できません：{ $reason }
-status-track-from-device = 別のデバイスから「{ $title }」を引き継ぎました。再生を押すと続きから聴けます。
 status-track-disconnected = 「{ $title }」の再生中に接続が切れました。再生を押すと続行できます。

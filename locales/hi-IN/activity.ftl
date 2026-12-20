@@ -43,5 +43,4 @@ status-signed-out = साइन आउट किया गया
 status-switched-channel = { $name } पर स्विच किया गया
 status-skipped-track = “{ $title }” को छोड़ दिया गया: { $reason }
 status-track-failed = “{ $title }” नहीं चला सकते: { $reason }
-status-track-from-device = आपके अन्य डिवाइस से “{ $title }” उठाया। जारी रखने के लिए प्ले दबाएँ।
 status-track-disconnected = “{ $title }” खेलते समय कनेक्शन टूट गया। जारी रखने के लिए प्ले दबाएँ.

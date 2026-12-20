@@ -90,3 +90,21 @@ ui-oldest-first = Mais antigos primeiro
 ui-recent = Recentes
 ui-view-grid = Grade
 ui-view-list = Lista
+swipe-liked = “{ $title }” foi curtida
+month-menu = Seu mês em música
+month-title = Seu mês em música
+month-connect = Conecte o ListenBrainz em Configurações › Conexões e seus artistas e músicas mais ouvidos do mês aparecem aqui.
+month-open-settings = Abrir configurações
+month-from = Do { $source }, de { $user }
+month-top-artists = Artistas mais ouvidos
+month-top-songs = Músicas mais ouvidas
+month-plays =
+    { $count ->
+        [one] { $count } vez
+       *[other] { $count } vezes
+    }
+month-empty = Nada tocado neste mês ainda.
+month-error = Não deu para buscar seu mês: { $error }
+month-retry = Tentar de novo
+month-refresh = Atualizar
+settings-lastfm-key-suspended = Esta compilação não tem uma chave do Last.fm que funcione. Ela precisa de uma própria, de last.fm/api/account/create.

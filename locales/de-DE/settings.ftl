@@ -306,8 +306,6 @@ settings-app-icon-warp = Warp
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Erlaubt einem Stream-Deck-Plug-in auf diesem Computer, die Wiedergabe zu steuern.
 settings-lastfm-connected = Deine Wiedergaben werden an das Profil von { $name } gescrobbelt.
 settings-lastfm-allow = Erlaube ytm-rs den Zugriff auf der Last.fm-Seite, die sich im Browser geöffnet hat.
 settings-lastfm-not-allowed = Der Zugriff wurde auf Last.fm nicht rechtzeitig erlaubt

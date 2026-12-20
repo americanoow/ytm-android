@@ -283,8 +283,6 @@ settings-app-icon-named = ไอคอนแอป: { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = ให้ปลั๊กอิน Stream Deck บนคอมพิวเตอร์เครื่องนี้ควบคุมการเล่น
 settings-lastfm-connected = กำลังเล่นสิ่งที่คุณเล่นในโปรไฟล์ของ { $name }
 settings-lastfm-allow = อนุญาต ytm-rs บนเพจ Last.fm ที่เปิดในเบราว์เซอร์ของคุณ
 settings-lastfm-desc = เลื่อนสิ่งที่คุณเล่นไปยังโปรไฟล์ Last.fm ของคุณ

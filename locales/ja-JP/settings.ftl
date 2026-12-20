@@ -283,8 +283,6 @@ settings-app-icon-named = アプリアイコン：{ $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = この PC の Stream Deck プラグインから再生を操作できるようにします。
 settings-lastfm-connected = 再生履歴を { $name } のプロフィールに Scrobble しています。
 settings-lastfm-allow = ブラウザーで開いた Last.fm のページで ytm-rs を許可してください。
 settings-lastfm-desc = 再生履歴を Last.fm のプロフィールに Scrobble します。

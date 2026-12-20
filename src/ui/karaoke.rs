@@ -1603,14 +1603,22 @@ impl View {
                 self.coast = 0.0;
             }
             if drag.drag_stopped() {
-                self.coast = ui.input(|i| i.pointer.velocity().y).clamp(-6000.0, 6000.0);
+                let raw = ui.input(|i| i.pointer.velocity().y);
+                // Fast flicks carry further so long lyrics don't feel braked.
+                let boosted = if cfg!(target_os = "android") {
+                    raw * (1.0 + (raw.abs() / 1200.0).min(2.2))
+                } else {
+                    raw
+                };
+                self.coast = boosted.clamp(-12000.0, 12000.0);
             }
         }
         if !single && self.coast != 0.0 {
             let dt = ui.input(|i| i.stable_dt).min(0.1);
             wheel += self.coast * dt;
-            // Slowing to a stop in about a second, like a scroll area's coast.
-            self.coast *= (1.0 - 3.0 * dt).max(0.0);
+            // Slower decay on touch screens so a quick flick glides freely across verses.
+            let decay = if cfg!(target_os = "android") { 1.35 } else { 3.0 };
+            self.coast *= (-decay * dt).exp();
             if self.coast.abs() < 20.0 || self.scroll_top - wheel <= 0.0 || self.scroll_top - wheel >= max_scroll {
                 self.coast = 0.0;
             }

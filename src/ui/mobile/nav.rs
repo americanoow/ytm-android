@@ -58,6 +58,7 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
 
 fn go(app: &mut App, tab: Tab) {
     let page = match tab {
+        // Asked for by name: ready to type, with the keyboard up (`open_search` does it).
         Tab::Search => return super::open_search(app),
         Tab::Home => Page::Home,
         Tab::Explore => Page::Explore,

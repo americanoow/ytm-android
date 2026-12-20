@@ -16,9 +16,19 @@ use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const API_KEY: &str = "f66d99b311f6d58e14be93a8a6cd8893";
-const SECRET: &str = "403541d654c21a4fcd515c9b3eb474d9";
-const ROOT: &str = "https://ws.audioscrobbler.com/2.0/";
+/// The app's key and secret at Last.fm, set when the build is made: `YTM_LASTFM_KEY` and
+/// `YTM_LASTFM_SECRET`, from https://www.last.fm/api/account/create. They aren't kept in the
+/// source (the ones the original project had were suspended by Last.fm), so a build without
+/// them can't sign in: Last.fm answers "invalid API key" (error 10).
+pub const API_KEY: &str = match option_env!("YTM_LASTFM_KEY") {
+    Some(key) => key,
+    None => "",
+};
+const SECRET: &str = match option_env!("YTM_LASTFM_SECRET") {
+    Some(secret) => secret,
+    None => "",
+};
+pub const ROOT: &str = "https://ws.audioscrobbler.com/2.0/";
 const VAULT: &str = "lastfm";
 /// Last.fm takes up to 50 scrobbles per request.
 const BATCH: usize = 50;
@@ -117,13 +127,34 @@ fn is_current(st: &State, session: &Arc<Session>) -> bool {
 /// Ask the user to allow ytm-rs on last.fm (in their browser) and wait until they do.
 /// Returns the account name.
 pub async fn sign_in(http: &reqwest::Client) -> anyhow::Result<String> {
+    // A build made without its own key: say so, rather than let Last.fm answer with its own words.
+    anyhow::ensure!(!API_KEY.is_empty() && !SECRET.is_empty(), "Last.fm error 10: this build has no API key");
     let token = call(http, "auth.getToken", &[], None, false).await?;
     let token = token["token"].as_str().ok_or_else(|| anyhow::anyhow!("no token from Last.fm"))?.to_owned();
+    CANCELED.store(false, std::sync::atomic::Ordering::Relaxed);
     open_browser(&format!("https://www.last.fm/api/auth/?api_key={API_KEY}&token={token}"));
+    let result = wait_for_session(http, &token).await;
+    // The window that asked for the sign-in is done with, whichever way it went.
+    close_browser();
+    result
+}
+
+/// Set when the window the user signs in on is closed before they have allowed access.
+static CANCELED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The sign-in window was closed without allowing ytm-rs: stop waiting for it.
+pub fn cancel_sign_in() {
+    CANCELED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+async fn wait_for_session(http: &reqwest::Client, token: &str) -> anyhow::Result<String> {
     let t0 = std::time::Instant::now();
     loop {
         tokio::time::sleep(Duration::from_secs(3)).await;
-        match call(http, "auth.getSession", &[("token", &token)], None, false).await {
+        if CANCELED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            anyhow::bail!("canceled");
+        }
+        match call(http, "auth.getSession", &[("token", token)], None, false).await {
             Ok(v) => {
                 let name = v["session"]["name"].as_str().unwrap_or_default().to_owned();
                 let key = v["session"]["key"].as_str().ok_or_else(|| anyhow::anyhow!("no session key from Last.fm"))?.to_owned();
@@ -323,7 +354,16 @@ async fn call(http: &reqwest::Client, method: &str, params: &[(&str, &str)], sk:
     Ok(v)
 }
 
+/// Shuts the sign-in window on a phone, where it is a page inside the app.
+fn close_browser() {
+    #[cfg(target_os = "android")]
+    crate::android::call_with_strings("closeSignIn", &[]);
+}
+
 fn open_browser(url: &str) {
+    // A page inside the app, as Spotify's sign-in is.
+    #[cfg(target_os = "android")]
+    crate::android::call_with_strings("signInLastfm", &[url]);
     #[cfg(windows)]
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteW;

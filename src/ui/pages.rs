@@ -57,7 +57,9 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     }
     // Each page (each album, each search) keeps its own scroll position.
     // A search's Show all too, so closing it goes back to where the results were.
-    let mut area = egui::ScrollArea::vertical().id_salt(("page", &page, app.search_all_shown())).auto_shrink(false);
+    let salt = ("page", &page, app.search_all_shown());
+    let scroll_id = ui.make_persistent_id(salt);
+    let mut area = egui::ScrollArea::vertical().id_salt(salt).auto_shrink(false);
     // At the window's right edge: clear of where it resizes the window.
     ui.spacing_mut().scroll.bar_outer_margin += super::titlebar::edge_inset();
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
@@ -65,6 +67,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         area = area.vertical_scroll_offset(y);
     }
     let out = area.show(ui, |ui| {
+        widgets::android_fling(ui, scroll_id);
         // On a phone as much room on the right as the panel leaves on the left.
         let phone = super::form::current(ui.ctx()) == super::form::FormFactor::Phone;
         let right = super::form::metrics(ui.ctx()).filter(|_| phone).map_or(20.0, |m| m.margin);
@@ -80,11 +83,13 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
             Page::Library(tab) => library(app, ui, *tab, now),
             Page::Settings => {}
             Page::Transfer => super::transfer::page(app, ui, now),
+            Page::Month => super::month::page(app, ui),
             Page::Jam => super::jam::page(app, ui),
         }
         ui.add_space(40.0 + insets[1]);
     });
     app.page_scrolled = out.state.clamped_offset().y;
+    widgets::finish_fling(ui.ctx(), out.id, out.state.clamped_offset().y, out.content_size.y - out.inner_rect.height());
     widgets::note_list(ui.ctx(), ui.layer_id(), out.id);
     if super::form::checking() {
         super::form::check_width(ui.ctx(), &format!("page {page:?}"), out.content_size.x, out.inner_rect.width());
@@ -248,6 +253,8 @@ fn song_grid(ui: &mut Ui, rows_ctx: &Rows, liked: &HashSet<String>, acts: &mut V
     let col_w = if phone(ui) { (ui.available_width() - 32.0).max(240.0) } else { (ui.available_width() / 2.6).clamp(300.0, 420.0) };
     let tracks: Vec<&Track> = tracks.iter().filter(|t| rows_ctx.shows(t)).collect();
     let mut picked = None;
+    // The rows in it are swiped only after a hold: a sideways drag is the shelf's.
+    ui.ctx().data_mut(|d| d.insert_temp(widgets::in_shelf_id(), true));
     let (_, reached_end) = h_scroll(ui, id, nudge, tracks.len().div_ceil(rows.max(1)), col_w, 16.0, |ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
         for (c, col) in tracks.chunks(rows.max(1)).enumerate() {
@@ -264,6 +271,7 @@ fn song_grid(ui: &mut Ui, rows_ctx: &Rows, liked: &HashSet<String>, acts: &mut V
             });
         }
     });
+    ui.ctx().data_mut(|d| d.insert_temp(widgets::in_shelf_id(), false));
     if let Some(i) = picked {
         acts.push(Action::Open(Target::Song(Track::clone(tracks[i]))));
     }
@@ -313,7 +321,7 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
                 plays_col,
                 ..rows.opts(liked, t, number(i, t), show_album)
             };
-            if arrive::item(ui, g, k, 10.0, |ui| track_row(ui, t, &o, acts)).clicked() {
+            if arrive::item(ui, g, k, 10.0, |ui| track_row(ui, t, &o, acts)).clicked() && !widgets::scroll_caught(ui.ctx()) {
                 if selecting || mods.command || mods.shift {
                     // A run of picks is of the rows on show, in their order on screen.
                     sel.pick(page, i, mods.shift, shown.as_deref());
@@ -361,7 +369,7 @@ fn find_tools(ui: &mut Ui, find: &mut ListFind, sel: &mut Selection, page: &Page
         }
         match page {
             Page::Playlist(id) if !saved.is_empty() => saved_sort_pill(ui, find, page, id, saved, busy, sorting, acts),
-            _ => sort_pill(ui, find, page),
+            _ => sort_pill(ui, find, page, None),
         }
         if !right {
             find_field(ui, find, sel, page, tracks);
@@ -406,7 +414,8 @@ fn sort_options(page: &Page) -> Vec<(Sort, &'static str)> {
 }
 
 /// A list's Sort button, with its orders in a menu. Away while the list is still coming in.
-fn sort_pill(ui: &mut Ui, find: &mut ListFind, page: &Page) {
+/// `lines`: in the library, whether it shows as a list rather than a grid, chosen here too.
+fn sort_pill(ui: &mut Ui, find: &mut ListFind, page: &Page, lines: Option<&mut bool>) {
     let options = sort_options(page);
     if options.is_empty() || find.holding(page) {
         return;
@@ -422,6 +431,15 @@ fn sort_pill(ui: &mut Ui, find: &mut ListFind, page: &Page) {
         for (s, name) in options {
             if widgets::menu_choice(ui, name, s == now) {
                 find.set_sort(page, s);
+            }
+        }
+        if let Some(lines) = lines {
+            ui.separator();
+            if widgets::menu_choice(ui, crate::tr!("ui-view-grid"), !*lines) {
+                *lines = false;
+            }
+            if widgets::menu_choice(ui, crate::tr!("ui-view-list"), *lines) {
+                *lines = true;
             }
         }
     });
@@ -519,7 +537,9 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
                     if narrow {
                         ui.set_max_width(area.width() - 48.0);
                     }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(narrow), |ui| {
+                    // `horizontal_wrapped` is as tall as its rows: a wrapping layout of its own,
+                    // in an Area, was as tall as the screen, a grey sheet over the page.
+                    let row = |ui: &mut Ui| {
                         ui.spacing_mut().item_spacing.x = if narrow { 2.0 } else { 8.0 };
                         let count = if picked.is_empty() { crate::tr!("ui-select-songs").to_owned() } else { tr!("ui-selected-count", count = picked.len()) };
                         ui.label(RichText::new(count).font(theme::semibold(14.0)).color(theme::text()));
@@ -547,7 +567,12 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
                         }
                         toggle_all = button(ui, if all { crate::tr!("ui-select-none") } else { crate::tr!("ui-select-all") }, icon::LIST_CHECKS, false).clicked();
                         done |= widgets::icon_button(ui, icon::X, 18.0, crate::tr!("ui-done-selecting"), false).clicked();
-                    });
+                    };
+                    if narrow {
+                        ui.horizontal_wrapped(row);
+                    } else {
+                        ui.horizontal(row);
+                    }
                 });
         });
     if toggle_all {
@@ -587,6 +612,7 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
             ui.horizontal_wrapped(chips);
         }
     }
+    super::praise::card(app, ui, 0);
     // A refresh keeps showing the current feed; the skeleton is only for an empty one.
     if app.home.as_ref().is_none_or(|h| app.home_loading && h.shelves.is_empty()) {
         placeholder(app, ui, now, 3, CARD);
@@ -658,6 +684,7 @@ fn cards_shelf(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>, id:
 
 fn explore(app: &mut App, ui: &mut Ui, now: f64) {
     page_title(ui, crate::tr!("nav-explore"));
+    super::praise::card(app, ui, 1);
     if app.explore.is_none() {
         placeholder(app, ui, now, 2, CARD);
         return;
@@ -755,7 +782,7 @@ fn mood_button(ui: &mut Ui, m: &crate::ytm::Mood, w: f32) -> egui::Response {
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.15);
     let radius = (crate::preset::active().chrome.radius * 0.4).clamp(4.0, 12.0) as u8;
     let p = ui.painter();
     p.rect_filled(rect, radius, theme::glass(0.08 + 0.06 * h));
@@ -1674,6 +1701,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
 
 fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     page_title(ui, tr!("nav-library"));
+    super::praise::card(app, ui, 2);
     ui.add_space(12.0);
     let tabs = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -1870,20 +1898,9 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     app.actions.push(Action::NewPlaylist(Vec::new()));
                 }
                 if !cards.is_empty() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sort_pill(ui, &mut app.find, page));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sort_pill(ui, &mut app.find, page, Some(&mut app.library_list)));
                 }
             });
-            if !cards.is_empty() {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if chip(ui, crate::tr!("ui-view-grid"), !app.library_list).clicked() {
-                        app.library_list = false;
-                    }
-                    if chip(ui, crate::tr!("ui-view-list"), app.library_list).clicked() {
-                        app.library_list = true;
-                    }
-                });
-            }
             ui.add_space(14.0);
             let pinned = (tab == LibTab::Playlists).then_some(app.pinned.as_slice());
             let order = super::collections::pinned_first(pinned.unwrap_or_default(), cards, app.find.cards(page, cards));
@@ -2288,14 +2305,17 @@ fn restart_reasons(app: &App) -> Vec<&'static str> {
 /// The settings on show, in a column down the middle of `rect`; in a search, every one
 /// that matches.
 fn settings_body(app: &mut App, ui: &mut Ui, rect: Rect) {
-    let mut area = egui::ScrollArea::vertical().id_salt(("settings", if filtering() { None } else { Some(app.settings_tab.label()) })).auto_shrink(false);
+    let salt = ("settings", if filtering() { None } else { Some(app.settings_tab.label()) });
+    let mut area = egui::ScrollArea::vertical().id_salt(salt).auto_shrink(false);
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
         area = area.vertical_scroll_offset(y);
     }
     let mut column = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
     column.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let scroll_id = column.make_persistent_id(salt);
     let out = area.show_viewport(&mut column, |ui, viewport| {
+        widgets::android_fling(ui, scroll_id);
         let w = ui.available_width();
         let col = (w - if phone(ui) { 24.0 } else { 48.0 }).clamp(0.0, SETTINGS_COLUMN);
         let side = ((w - col) / 2.0).min(127.0) as i8;
@@ -2329,6 +2349,8 @@ fn settings_body(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
     });
+    widgets::finish_fling(ui.ctx(), out.id, out.state.clamped_offset().y, out.content_size.y - out.inner_rect.height());
+    widgets::note_list(ui.ctx(), ui.layer_id(), out.id);
     if super::form::checking() {
         super::form::check_width(ui.ctx(), &format!("settings {}", app.settings_tab.label()), out.content_size.x, out.inner_rect.width());
     }
@@ -2435,7 +2457,9 @@ fn settings_tab(app: &mut App, ui: &mut Ui, tab: SettingsTab) {
 fn settings_nav(app: &mut App, ui: &mut Ui, chevrons: bool) {
     let accent = app.accent_color();
     let mut pick = None;
-    egui::ScrollArea::vertical().id_salt("settings-nav").auto_shrink(false).show(ui, |ui| {
+    let scroll_id = ui.make_persistent_id("settings-nav");
+    let out = egui::ScrollArea::vertical().id_salt("settings-nav").auto_shrink(false).show(ui, |ui| {
+        widgets::android_fling(ui, scroll_id);
         ui.spacing_mut().item_spacing.y = 2.0;
         for (i, (group, tabs)) in SettingsTab::groups().into_iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), if i == 0 { 24.0 } else { 34.0 }), Sense::hover());
@@ -2445,13 +2469,14 @@ fn settings_nav(app: &mut App, ui: &mut Ui, chevrons: bool) {
                     continue;
                 }
                 let selected = !chevrons && !filtering() && tab == app.settings_tab;
-                if settings_nav_row(ui, tab, selected, chevrons, accent).clicked() {
+                if settings_nav_row(ui, tab, selected, chevrons, accent).clicked() && !widgets::scroll_caught(ui.ctx()) {
                     pick = Some(tab);
                 }
             }
         }
         ui.add_space(10.0);
     });
+    widgets::finish_fling(ui.ctx(), out.id, out.state.clamped_offset().y, out.content_size.y - out.inner_rect.height());
     if let Some(t) = pick {
         settings_open(app, t);
     }
@@ -2461,7 +2486,7 @@ fn settings_nav_row(ui: &mut Ui, tab: SettingsTab, selected: bool, chevron: bool
     let tall = widgets::least_target(ui.ctx()).max(if chevron { 44.0 } else { 32.0 });
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::click());
     let resp = named(resp, tab.label()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.12);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.15);
     if h + s > 0.0 {
         ui.painter().rect_filled(rect, 8.0, theme::glass(0.05 * h + 0.09 * s));
@@ -2498,7 +2523,7 @@ fn settings_search(app: &mut App, ui: &mut Ui) {
     if clearable {
         let x = Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), Vec2::splat(24.0));
         let resp = named(ui.interact(x, ui.scope_id().with("settings-clear"), Sense::click()), tr!("settings-clear")).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+        let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.15);
         if h > 0.0 {
             ui.painter().circle_filled(x.center(), 12.0, theme::glass(0.10 * h));
         }
@@ -3720,35 +3745,34 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
 
 /// Settings › Connections, above Discord's sections (`presence::settings`).
 fn settings_connections(app: &mut App, ui: &mut Ui) {
-    let mut remote_enabled = app.remote_enabled;
     settings_section(ui, tr!("settings-connections"), None, None, |ui| {
-        setting_row(ui, tr!("settings-stream-deck"), Some(tr!("settings-stream-deck-desc")), |ui| {
-            toggle(ui, &mut remote_enabled, tr!("settings-stream-deck"));
-        });
-        divider(ui);
-        let busy = app.lastfm_busy.load(Ordering::Relaxed);
-        let desc = match &app.lastfm_user {
-            Some(name) => tr!("settings-lastfm-connected", name = name.as_str()),
-            None if busy => tr!("settings-lastfm-allow").to_owned(),
-            None => tr!("settings-lastfm-desc").to_owned(),
-        };
-        let (mut connect, mut disconnect) = (false, false);
-        setting_row(ui, "Last.fm", Some(&desc), |ui| {
-            if app.lastfm_user.is_some() {
-                disconnect = pill(ui, tr!("settings-disconnect"), None, false).clicked();
-            } else if busy {
-                widgets::loader(ui);
-            } else {
-                connect = pill(ui, tr!("settings-connect"), None, false).clicked();
+        // Last.fm needs a key the build brings (its own was turned off): without one it isn't
+        // offered, unless an account is already connected, so it can be disconnected.
+        if !crate::lastfm::API_KEY.is_empty() || app.lastfm_user.is_some() {
+            let busy = app.lastfm_busy.load(Ordering::Relaxed);
+            let desc = match &app.lastfm_user {
+                Some(name) => tr!("settings-lastfm-connected", name = name.as_str()),
+                None if busy => tr!("settings-lastfm-allow").to_owned(),
+                None => tr!("settings-lastfm-desc").to_owned(),
+            };
+            let (mut connect, mut disconnect) = (false, false);
+            setting_row(ui, "Last.fm", Some(&desc), |ui| {
+                if app.lastfm_user.is_some() {
+                    disconnect = pill(ui, tr!("settings-disconnect"), None, false).clicked();
+                } else if busy {
+                    widgets::loader(ui);
+                } else {
+                    connect = pill(ui, tr!("settings-connect"), None, false).clicked();
+                }
+            });
+            if connect {
+                app.lastfm_sign_in();
             }
-        });
-        if connect {
-            app.lastfm_sign_in();
+            if disconnect {
+                app.lastfm_sign_out();
+            }
+            divider(ui);
         }
-        if disconnect {
-            app.lastfm_sign_out();
-        }
-        divider(ui);
         let busy = app.listenbrainz_busy.load(Ordering::Relaxed);
         let desc = match &app.listenbrainz_user {
             Some(name) => tr!("settings-listenbrainz-connected", name = name.as_str()),
@@ -3781,7 +3805,6 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
             app.listenbrainz_sign_out();
         }
     });
-    app.remote_enabled = remote_enabled;
 }
 
 /// Settings › Updates.
@@ -3965,6 +3988,7 @@ fn sign_in_label() -> &'static str {
 
 /// Settings › About.
 fn settings_about(app: &mut App, ui: &mut Ui) {
+    super::praise::card(app, ui, 3);
     settings_section(ui, tr!("settings-about"), None, None, |ui| {
         // Text can't be selected in the app: the version for a bug report is copied
         // with the button, or a double-click on the row.
@@ -4198,7 +4222,7 @@ fn app_icon_tile(ui: &mut Ui, v: &crate::appicon::Variant, w: f32, selected: boo
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.15);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
     let painter = ui.painter();
     painter.rect_filled(rect, 12.0, theme::glass(0.03 + 0.04 * h).lerp_to_gamma(theme::with_alpha(accent, 0.14), s));
@@ -4470,7 +4494,7 @@ fn switch_row(ui: &mut Ui, mark: char, on: &mut bool, label: &str, hint: Option<
     let height = 16.0 + label_g.size().y + hint_g.as_ref().map_or(0.0, |g| 1.0 + g.size().y);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, height.max(34.0)), Sense::click());
     let mut resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if resp.clicked() {
+    if resp.clicked() && !widgets::scroll_caught(ui.ctx()) {
         *on = !*on;
         resp.mark_changed();
     }
@@ -4768,7 +4792,7 @@ pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str) 
     let (rect, resp) = ui.allocate_exact_size(vec2(width, widgets::least_target(ui.ctx()).max(36.0)), Sense::click());
     let resp = widgets::named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp) || open, 0.12);
     ui.painter().rect_filled(rect, 10.0, theme::glass(0.08 + 0.05 * h));
     widgets::text_at(ui, pos2(rect.left() + 14.0, rect.center().y - 9.0), value, theme::regular(14.0), theme::text(), rect.width() - 44.0);
     let glyph = if open { theme::icon::CHEVRON_UP } else { theme::icon::CHEVRON_DOWN };
@@ -4802,7 +4826,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
 fn option_row_marked(ui: &mut Ui, label: &str, mark: Option<char>, selected: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), widgets::least_target(ui.ctx()).max(34.0)), Sense::click());
     let resp = widgets::named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.12);
     if h > 0.0 || selected {
         ui.painter().rect_filled(rect, theme::menu_item_radius(), theme::glass(0.05 * selected as u8 as f32 + 0.08 * h));
     }
@@ -4999,7 +5023,7 @@ pub(super) fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> egui::Response {
     let least = widgets::least_target(ui.ctx());
     let (hit, mut resp) = ui.allocate_exact_size(vec2(tw.max(least), th.max(least)), Sense::click());
     let rect = Rect::from_center_size(hit.center(), vec2(tw, th));
-    if resp.clicked() {
+    if resp.clicked() && !widgets::scroll_caught(ui.ctx()) {
         *on = !*on;
         resp.mark_changed();
     }
@@ -5007,7 +5031,7 @@ pub(super) fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> egui::Response {
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, name));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let t = theme::anim_bool(ui.ctx(), resp.id.with("t"), value, 0.16);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.12);
     let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
     let fade = if ui.is_enabled() { 1.0 } else { 0.4 };
     let off = theme::glass(0.16 + 0.06 * h);
@@ -5082,11 +5106,41 @@ pub(super) fn slider_track_home(ui: &mut Ui, v: &mut f32, (lo, hi, step): (f32, 
     let (rect, mut resp) = ui.allocate_exact_size(vec2(width, widgets::least_target(ui.ctx()).max(26.0)), Sense::click_and_drag());
     let track = Rect::from_center_size(rect.center(), vec2(rect.width() - 16.0, 4.0));
     let old = *v;
+    let touch_mode = widgets::least_target(ui.ctx()) > 0.0;
+    let axis_id = resp.id.with("slider-axis");
+    let mut allow_drag = !touch_mode;
+    if touch_mode {
+        let lock = ui.ctx().options(|o| o.input_options.max_click_dist);
+        let (mut moved, mut axis): (Vec2, Option<usize>) = ui.ctx().data(|d| d.get_temp(axis_id)).unwrap_or((Vec2::ZERO, None));
+        if resp.drag_started() {
+            (moved, axis) = (Vec2::ZERO, None);
+        }
+        if resp.dragged() {
+            let delta = if resp.drag_started() { resp.total_drag_delta().unwrap_or_default() } else { resp.drag_delta() };
+            moved += delta;
+            if axis.is_none() && moved.length() > lock {
+                // Vertical drag scrolls Settings instead of scrubbing this slider.
+                axis = Some(usize::from(moved.y.abs() > moved.x.abs()));
+                if axis == Some(1)
+                    && let Some(list) = widgets::list_under(ui)
+                {
+                    ui.scroll_with_delta_animation(vec2(0.0, moved.y), egui::style::ScrollAnimation::none());
+                    ui.ctx().set_dragged_id(list);
+                    (moved, axis) = (Vec2::ZERO, None);
+                }
+            }
+            allow_drag = axis == Some(0);
+        }
+        if resp.drag_stopped() {
+            (moved, axis) = (Vec2::ZERO, None);
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(axis_id, (moved, axis)));
+    }
     // Back home on a double-click, as the equalizer's bands go back to 0.
     if let Some(home) = home.filter(|_| resp.double_clicked()) {
         *v = home;
     } else if let Some(p) = resp.interact_pointer_pos()
-        && (resp.dragged() || resp.clicked())
+        && ((resp.dragged() && allow_drag) || (resp.clicked() && !widgets::scroll_caught(ui.ctx())))
     {
         let t = ((p.x - track.left()) / track.width()).clamp(0.0, 1.0);
         *v = (((lo + t * (hi - lo)) / step).round() * step).clamp(lo, hi);
@@ -5097,7 +5151,7 @@ pub(super) fn slider_track_home(ui: &mut Ui, v: &mut f32, (lo, hi, step): (f32, 
     let value = *v;
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value as f64, name));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || resp.dragged(), 0.12);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp) || (resp.dragged() && allow_drag), 0.12);
     let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
     let x = |v: f32| egui::lerp(track.left()..=track.right(), (v - lo) / (hi - lo));
     let knob = pos2(x(value), track.center().y);
@@ -5152,7 +5206,7 @@ fn theme_card(ui: &mut Ui, p: &crate::preset::Preset, w: f32, selected: bool, ac
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), widgets::touch_hover(&resp), 0.15);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
     let img = Rect::from_min_size(rect.min, vec2(w, img_h));
     let painter = ui.painter();

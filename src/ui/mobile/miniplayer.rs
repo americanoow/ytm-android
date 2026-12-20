@@ -75,13 +75,13 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
     ui.painter().galley(pos2(x, cy + 2.0), artists, theme::text_dim());
 }
 
-fn way_id(resp: &Response) -> egui::Id {
+pub(super) fn way_id(resp: &Response) -> egui::Id {
     resp.id.with("way")
 }
 
 /// The whole way a drag on `resp` has gone, added up between frames: egui doesn't tell it
 /// any more on the frame the finger lifts.
-fn way(resp: &Response) -> Vec2 {
+pub(super) fn way(resp: &Response) -> Vec2 {
     let started = resp.drag_started();
     // Asked of egui before its memory is opened: asked from inside, it waits for itself
     // for good, and the app with it.
@@ -108,7 +108,7 @@ const SKIP: f32 = 60.0;
 
 /// What a drag of `moved` on the mini player asks for: `Some(true)` the next song (to the
 /// left), `Some(false)` the one before.
-fn skips(moved: Vec2) -> Option<bool> {
+pub(super) fn skips(moved: Vec2) -> Option<bool> {
     (moved.x.abs() >= SKIP && moved.x.abs() >= 1.5 * moved.y.abs()).then_some(moved.x < 0.0)
 }
 

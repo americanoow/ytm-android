@@ -43,5 +43,4 @@ status-signed-out = Berhasil keluar
 status-switched-channel = Pindah ke { $name }
 status-skipped-track = “{ $title }” dilewati: { $reason }
 status-track-failed = Tidak dapat memutar “{ $title }”: { $reason }
-status-track-from-device = “{ $title }” dilanjutkan dari perangkat Anda yang lain. Tekan putar untuk melanjutkan.
 status-track-disconnected = Koneksi terputus saat memutar “{ $title }”. Tekan putar untuk melanjutkan.

@@ -11,12 +11,18 @@ use crate::ytm::SongRating;
 /// The pointer is over `resp` with no other layer on top there. egui's own `contains_pointer`
 /// looks past the edge of a thin target on a higher layer (the progress line's, just above
 /// the player bar), so whatever's under it would light up as if pointed at.
-/// Nor while a finger drags something else: what a list scrolls under it isn't pointed at.
+/// On touch screens fingers never hover, so dragging across lists never lights up rows.
 pub fn pointer_on(resp: &Response) -> bool {
-    if least_target(&resp.ctx) > 0.0 && resp.ctx.dragged_id().is_some_and(|d| d != resp.id) {
+    if least_target(&resp.ctx) > 0.0 {
         return false;
     }
     resp.contains_pointer() && resp.ctx.input(|i| i.pointer.latest_pos()).and_then(|p| resp.ctx.layer_id_at(p)).is_none_or(|l| l == resp.layer_id)
+}
+
+/// Hover highlight for clickable rows and controls: suppressed on touch screens so dragging
+/// a finger over songs or settings never highlights them like a selection.
+pub fn touch_hover(resp: &Response) -> bool {
+    least_target(&resp.ctx) == 0.0 && resp.hovered()
 }
 
 /// The least a button measures each way on a touch screen; 0 on a desktop, whose own
@@ -522,9 +528,9 @@ pub fn icon_button_turning(ui: &mut Ui, glyph: char, size: f32, name: &str, acti
     let d = (size + 16.0).max(least_target(ui.ctx()));
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
     let resp = named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), touch_hover(&resp), 0.15);
     let c = &crate::preset::active().app.controls;
-    let turned = hover.map_or(0.0, |_| theme::anim_bool(ui.ctx(), resp.id.with("turn"), resp.hovered(), 0.3));
+    let turned = hover.map_or(0.0, |_| theme::anim_bool(ui.ctx(), resp.id.with("turn"), touch_hover(&resp), 0.3));
     let [grow, degrees] = hover.map_or([1.0, 0.0], |[s, a]| [1.0 + (s - 1.0) * turned, a * turned]);
     if h > 0.0 {
         ui.painter().circle_filled(rect.center(), d / 2.0 * grow, theme::glass(0.10 * h));
@@ -580,7 +586,7 @@ fn pill_button(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool, lab
     let (rect, resp) = ui.allocate_exact_size(vec2(width, tall), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let gesture = unlike.map(|target| super::ratings::like_gesture(ui, &resp, target, true, None));
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), touch_hover(&resp), 0.15);
     let c = &crate::preset::active().app.controls;
     let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
     let (fill, fg) = if primary && c.accent_primary {
@@ -881,7 +887,7 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     let look = &crate::preset::active().app;
     let cl = &look.card_look;
     // The whole picture lifting on hover, inside the space it's been given.
-    let press = if resp.is_pointer_button_down_on() { look.controls.press_cards } else { 1.0 };
+    let press = if least_target(ui.ctx()) == 0.0 && resp.is_pointer_button_down_on() { look.controls.press_cards } else { 1.0 };
     let img = Rect::from_center_size(rect.min + Vec2::splat(width / 2.0) - vec2(0.0, cl.lift_px * h), Vec2::splat(width * (1.0 + (cl.hover_scale - 1.0) * h) * press));
     let radius = if c.round { width / 2.0 } else { theme::card_radius().min(width / 2.0) };
     if let Some([y, blur, a]) = cl.shadow.filter(|_| cl.shadow_rest || h > 0.0) {
@@ -902,6 +908,9 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     }
     if cl.image_outline > 0.0 {
         ui.painter().rect_stroke(img, radius, egui::Stroke::new(1.0, theme::glass(cl.image_outline)), egui::StrokeKind::Inside);
+    }
+    if pin == Some(true) {
+        pin_badge(ui, img.left_top() + vec2(18.0, 18.0), 12.0);
     }
     // Play button rises into the corner on hover; on the playing item it stays up
     // and shows pause.
@@ -970,6 +979,12 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     }
 }
 
+/// The mark a pinned playlist carries on its cover: a pin in a dark disc, `r` wide.
+fn pin_badge(ui: &Ui, center: Pos2, r: f32) {
+    ui.painter().circle_filled(center, r, theme::shade(0.65));
+    icon_at(ui, center, icon::PIN, r * 1.15, Color32::WHITE);
+}
+
 /// A card as a line of a list: its cover, title and subtitle, the same menu and click.
 pub fn card_line(ui: &mut Ui, c: &Card, liked: bool, pin: Option<bool>, acts: &mut Vec<Action>) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
@@ -987,6 +1002,9 @@ pub fn card_line(ui: &mut Ui, c: &Card, liked: bool, pin: Option<bool>, acts: &m
     paint_cover(ui, img, &c.thumbs, radius, 1.0);
     if let Target::Album(id) | Target::Playlist(id) = &c.target {
         download_veil(ui, img, radius, id);
+    }
+    if pin == Some(true) {
+        pin_badge(ui, img.left_top() + vec2(11.0, 11.0), 9.0);
     }
     let room = least_target(ui.ctx()).max(36.0);
     let x = img.right() + 12.0;
@@ -1694,11 +1712,20 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     let more_w = least.max(42.0);
     let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - more_w, rect.bottom()));
     let resp = named(ui.interact(hit_rect, base.id.with("play"), Sense::click()), &song_name(&t.title, t.explicit)).on_hover_cursor(egui::CursorIcon::PointingHand);
+    // Pulled sideways by a finger, the whole row goes with it.
+    let swiping = if touch.is_some() && o.selected.is_none() && o.queue_remove.is_none() && !o.pick { swipe_song(ui, base.id, hit_rect, o.liked, t, acts) } else { None };
     let h = theme::anim_bool(ui.ctx(), base.id.with("h"), hovered, 0.15);
     // Grows or shrinks on the row's own place, the list around it staying put.
-    let press = if resp.is_pointer_button_down_on() { crate::preset::active().app.controls.press_rows } else { 1.0 };
+    let press = if touch.is_none() && resp.is_pointer_button_down_on() { crate::preset::active().app.controls.press_rows } else { 1.0 };
     let rect = if rl.hover_scale != 1.0 || press != 1.0 { Rect::from_center_size(rect.center(), rect.size() * (1.0 + (rl.hover_scale - 1.0) * h) * press) } else { rect };
     let rect = rect.translate(vec2(0.0, -rl.hover_lift * h));
+    let rect = match swiping {
+        Some(dx) => {
+            swipe_band(ui, rect, dx, o.accent, o.liked);
+            rect.translate(vec2(dx.clamp(-rect.width(), rect.width()), 0.0))
+        }
+        None => rect,
+    };
     if h > 0.0 || o.current {
         let a = if o.current { rl.current + 0.05 * h } else { rl.hover * h };
         let fill = if o.current && !rl.current_color.is_empty() { theme::with_alpha(crate::preset::paint(&rl.current_color, o.accent), a) } else { theme::glass(a) };
@@ -1911,9 +1938,115 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             ui.data_mut(|d| d.insert_temp(open_id, open));
         }
     }
-    // Right-click anywhere on the row opens the same menu.
-    context_popup(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove, acts));
+    // Right-click anywhere on the row opens the same menu. A finger held still opens it too,
+    // but not once the row is being swiped.
+    if swiping.is_none() {
+        context_popup(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove, acts));
+    }
     resp
+}
+
+/// Set while the rows being drawn are inside a shelf that scrolls sideways, where a drag
+/// sideways is the shelf's own.
+pub(super) fn in_shelf_id() -> egui::Id {
+    egui::Id::new("rows-in-sideways-shelf")
+}
+
+/// A song row swiped sideways under a finger, as Spotify's are: to the right likes the
+/// song, to the left puts it in the queue. A row in a sideways shelf can't be swiped at
+/// once, as the shelf would scroll: there the finger holds still a moment first.
+///
+/// Returns how far the row has been pulled while a swipe is under way (the whole row goes
+/// with the finger), which the row's own long-press menu also waits for.
+pub(super) fn swipe_song(ui: &mut Ui, id: egui::Id, hit: Rect, liked: bool, t: &Track, acts: &mut Vec<Action>) -> Option<f32> {
+    /// How long a finger stays put before a row in a shelf is held, seconds.
+    const HOLD: f64 = 0.3;
+    /// How far a finger may move and still be holding, points.
+    const SLOP: f32 = 16.0;
+    /// How far a swipe goes before it is one, points: past this the row is the finger's.
+    const START: f32 = 16.0;
+    #[derive(Clone, Copy)]
+    struct Swipe {
+        origin: Pos2,
+        since: f64,
+        armed: bool,
+        dx: f32,
+    }
+    let key = id.with("swipe-row");
+    let (now, pos, pressed, down) = ui.input(|i| (i.time, i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down()));
+    let in_shelf = ui.ctx().data(|d| d.get_temp::<bool>(in_shelf_id())).unwrap_or(false);
+    let mut swipe: Option<Swipe> = ui.data(|d| d.get_temp(key));
+    if pressed && let Some(p) = pos.filter(|p| hit.contains(*p) && ui.clip_rect().contains(*p)) {
+        swipe = Some(Swipe { origin: p, since: now, armed: false, dx: 0.0 });
+    }
+    let mut s = swipe?;
+    if !down {
+        ui.data_mut(|d| d.remove::<Swipe>(key));
+        if s.armed && s.dx >= SWIPE_REACH {
+            acts.push(Action::Like(t.clone(), !liked));
+            // Only this way of liking says so: the heart elsewhere shows it on itself.
+            if !liked {
+                acts.push(Action::Toast(crate::tr!("swipe-liked", title = t.title.as_str())));
+            }
+        } else if s.armed && s.dx <= -SWIPE_REACH {
+            acts.push(Action::Enqueue(t.clone()));
+        }
+        return None;
+    }
+    let p = pos?;
+    if !s.armed {
+        let moved = p - s.origin;
+        if moved.length() > SLOP {
+            // Clearly sideways, far more than up or down: a swipe. Else it's the list being
+            // scrolled, even with a finger that wanders a little.
+            if !in_shelf && moved.x.abs() >= START && moved.x.abs() >= moved.y.abs() * 3.0 {
+                s.armed = true;
+            } else {
+                ui.data_mut(|d| d.remove::<Swipe>(key));
+                return None;
+            }
+        } else if in_shelf && now - s.since >= HOLD {
+            s.armed = true;
+        } else if in_shelf {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
+        }
+    }
+    let armed = s.armed;
+    if armed {
+        s.dx = p.x - s.origin.x;
+        // The finger is this row's now: the list under it stops following it.
+        ui.ctx().set_dragged_id(id.with("swipe"));
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|d| d.insert_temp(key, s));
+    armed.then_some(s.dx)
+}
+
+/// How far a swipe on a song goes for its choice to count, points.
+const SWIPE_REACH: f32 = 96.0;
+
+/// What a swipe leaves bare as the row goes with the finger: a band at the edge it came
+/// from, with the choice's glyph on it, and its name once it's far enough.
+pub(super) fn swipe_band(ui: &Ui, home: Rect, dx: f32, accent: Color32, liked: bool) {
+    let reached = (dx.abs() / SWIPE_REACH).min(1.0);
+    let to_like = dx >= 0.0;
+    let (glyph, label, base) = if to_like {
+        (icon::HEART, if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like") }, theme::RED)
+    } else {
+        (icon::LIST_MUSIC, crate::tr!("ui-add-queue"), accent)
+    };
+    let width = dx.abs().min(home.width());
+    let band = if to_like { Rect::from_min_size(home.min, vec2(width, home.height())) } else { Rect::from_min_max(pos2(home.right() - width, home.top()), home.max) };
+    ui.painter().rect_filled(band, 10.0, theme::lerp_color(theme::with_alpha(base, 0.55), base, reached));
+    if width > 28.0 {
+        let cy = home.center().y;
+        let edge = if to_like { band.left() + 26.0 } else { band.right() - 26.0 };
+        icon_at(ui, pos2(edge, cy), glyph, 20.0, Color32::WHITE);
+        if width > 120.0 && reached >= 1.0 {
+            let (x, align) = if to_like { (edge + 22.0, Align2::LEFT_CENTER) } else { (edge - 22.0, Align2::RIGHT_CENTER) };
+            ui.painter().text(pos2(x, cy), align, label, theme::semibold(15.0), Color32::WHITE);
+        }
+    }
 }
 
 /// A time ending at `right`, in even-width digits when the theme has them.
@@ -2218,11 +2351,131 @@ pub fn note_list(ctx: &egui::Context, layer: egui::LayerId, list: egui::Id) {
 }
 
 /// What dragging the noted list under the finger goes by, if it came down on one.
-fn list_under(ui: &Ui) -> Option<egui::Id> {
+pub(super) fn list_under(ui: &Ui) -> Option<egui::Id> {
     let list: egui::Id = ui.ctx().data(|d| d.get_temp(list_note(ui.layer_id())))?;
     let drag = list.with("area");
     let from = ui.input(|i| i.pointer.press_origin())?;
     ui.ctx().read_response(drag).filter(|r| r.rect.contains(from)).map(|_| drag)
+}
+
+#[derive(Clone, Default)]
+struct TouchFling {
+    /// Recent `(time, y)` touch points from the active vertical drag of this scroll area.
+    samples: Vec<(f64, f32)>,
+    /// Extra kinetic velocity (points/s, pointer-delta sign) applied on top of egui's coast.
+    boost_vel: f32,
+    dragging: bool,
+    /// True from a touch-down that interrupted a fast coast until that finger lifts.
+    caught: bool,
+}
+
+fn fling_caught_id() -> egui::Id {
+    egui::Id::unique("touch-fling-caught")
+}
+
+/// Whether the current tap only stopped a fast-coasting scroll and shouldn't activate a row.
+pub fn scroll_caught(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(fling_caught_id())).unwrap_or(false)
+}
+
+/// Full release velocity for Android flicks (> 350 pt/s). Slow drags stay at 0 so egui's
+/// gentle default coast handles them; fast flicks take over with Android-like propulsion
+/// (since `scroll_with_delta_animation` replaces egui's own `vel` on the next frame).
+fn fling_velocity(v_recent: f32, v_egui: f32) -> f32 {
+    let peak = if v_recent.abs() >= v_egui.abs() { v_recent } else { v_egui };
+    let speed = peak.abs();
+    if speed < 350.0 {
+        return 0.0;
+    }
+    let t = ((speed - 350.0) / 1400.0).min(3.5);
+    let target = (speed * (1.0 + 1.45 * t.powf(1.2))).min(11_000.0);
+    target * peak.signum()
+}
+
+/// Gives vertical ScrollAreas on Android free, high-propulsion fling scrolling and catches
+/// taps that stop a fast glide so they don't accidentally trigger items underneath.
+/// Call inside the ScrollArea closure with `scroll_id = parent_ui.make_persistent_id(salt)`.
+pub fn android_fling(ui: &mut Ui, scroll_id: egui::Id) {
+    if !cfg!(target_os = "android") {
+        return;
+    }
+    let key = scroll_id.with("android-fling");
+    let mut st = ui.ctx().data(|d| d.get_temp::<TouchFling>(key)).unwrap_or_default();
+    let area_id = scroll_id.with("area");
+    let dragging = ui.ctx().dragged_id() == Some(area_id);
+    let (now, dt, pos, pressed, any_down, v_egui) = ui.input(|i| {
+        (i.time, i.stable_dt.min(0.05), i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.any_down(), i.pointer.velocity().y)
+    });
+
+    if pressed {
+        let egui_vel = egui::scroll_area::State::load(ui.ctx(), scroll_id).map_or(0.0, |s| s.velocity().y);
+        let fast = st.boost_vel.abs() > 140.0 || egui_vel.abs() > 140.0;
+        st.boost_vel = 0.0;
+        st.caught = fast;
+        ui.ctx().data_mut(|d| d.insert_temp(fling_caught_id(), fast));
+    } else if !any_down && st.caught {
+        // Keep `caught` readable for click handlers on the release frame, then clear next frame.
+        st.caught = false;
+    } else if !any_down {
+        ui.ctx().data_mut(|d| d.insert_temp(fling_caught_id(), false));
+    }
+
+    if dragging {
+        if !st.dragging {
+            st.samples.clear();
+        }
+        st.boost_vel = 0.0;
+        if let Some(p) = pos {
+            let moved = st.samples.last().is_none_or(|&(_, y)| (p.y - y).abs() > 0.25);
+            if moved {
+                st.samples.push((now, p.y));
+            }
+            while st.samples.len() > 2 && now - st.samples[0].0 > 0.065 {
+                st.samples.remove(0);
+            }
+        }
+    } else if st.dragging {
+        let v_recent = if st.samples.len() >= 2 {
+            let (t0, y0) = st.samples[0];
+            let (t1, y1) = st.samples[st.samples.len() - 1];
+            let span = (t1 - t0) as f32;
+            if span >= 0.004 && (now - t1) <= 0.08 { (y1 - y0) / span } else { 0.0 }
+        } else {
+            0.0
+        };
+        st.samples.clear();
+        st.boost_vel = fling_velocity(v_recent, v_egui);
+    }
+    st.dragging = dragging;
+
+    if !dragging && st.boost_vel.abs() > 25.0 {
+        let tau = 1.45_f32;
+        let next_vel = st.boost_vel * (-dt / tau).exp();
+        let step = tau * (st.boost_vel - next_vel);
+        ui.scroll_with_delta_animation(vec2(0.0, step), egui::style::ScrollAnimation::none());
+        st.boost_vel = next_vel;
+        ui.ctx().request_repaint();
+    } else if !dragging {
+        st.boost_vel = 0.0;
+    }
+
+    ui.ctx().data_mut(|d| d.insert_temp(key, st));
+}
+
+/// Stops an active Android fling boost once the ScrollArea reaches its top or bottom bound.
+pub fn finish_fling(ctx: &egui::Context, scroll_id: egui::Id, offset_y: f32, max_offset_y: f32) {
+    if !cfg!(target_os = "android") {
+        return;
+    }
+    let key = scroll_id.with("android-fling");
+    ctx.data_mut(|d| {
+        let st = d.get_temp_mut_or_default::<TouchFling>(key);
+        let hit_top = st.boost_vel > 0.0 && offset_y <= 0.5;
+        let hit_bottom = st.boost_vel < 0.0 && offset_y >= max_offset_y.max(0.0) - 0.5;
+        if hit_top || hit_bottom {
+            st.boost_vel = 0.0;
+        }
+    });
 }
 
 /// A drag on a shelf. A finger, once it has gone a few points, scrolls only the way it
@@ -3029,5 +3282,17 @@ mod finger_list_tests {
         assert!(lifted > 100.0, "{lifted}");
         // At 30 points a frame, a long way further by itself.
         assert!(later > lifted + 400.0, "{lifted} then {later}");
+    }
+
+    #[test]
+    fn fast_android_flicks_get_propulsion_and_slow_drags_stay_precise() {
+        assert_eq!(fling_velocity(200.0, 180.0), 0.0);
+        assert_eq!(fling_velocity(-300.0, -250.0), 0.0);
+        // Quick 2-frame flick where egui reported 0 velocity still glides freely.
+        let quick = fling_velocity(-1200.0, 0.0);
+        assert!(quick < -1800.0, "{quick}");
+        // Fast flick accelerates superlinearly over medium flick.
+        let fast = fling_velocity(-2400.0, -1400.0);
+        assert!(fast < quick * 2.5, "{fast} vs {quick}");
     }
 }

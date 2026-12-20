@@ -61,6 +61,8 @@ impl MediaControls {
 /// PlaybackService's.
 pub(super) fn event(code: i32, millis: i64) {
     let event = match code {
+        // Not one of souvlaki's: the heart, which the app takes up with its next frame.
+        7 => return super::request_like(),
         0 => MediaControlEvent::Play,
         1 => MediaControlEvent::Pause,
         2 => MediaControlEvent::Toggle,

@@ -283,8 +283,6 @@ settings-app-icon-named = 앱 아이콘: { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = 이 컴퓨터의 Stream Deck 플러그인으로 재생을 제어할 수 있습니다.
 settings-lastfm-connected = 플레이하는 내용을 { $name }의 프로필로 스크롤합니다.
 settings-lastfm-allow = 브라우저에서 열린 Last.fm 페이지에서 ytm-rs를 허용합니다.
 settings-lastfm-desc = 연주하는 내용을 Last.fm 프로필로 스크롤하세요.

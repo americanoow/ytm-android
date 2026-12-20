@@ -214,6 +214,9 @@ impl App {
                     }
                     self.lastfm_user = Some(name);
                 }
+                Err(e) if e == "canceled" => {}
+                // The build has no key, or Last.fm turned it off: nothing here can sign in until it has its own.
+                Err(e) if e.contains("error 26") || e.contains("error 10") => self.toast(crate::tr!("settings-lastfm-key-suspended")),
                 Err(e) => self.toast(crate::tr!("backend-error", operation = "Last.fm", error = e.to_string())),
             }
         }

@@ -43,5 +43,4 @@ status-signed-out = Sessão encerrada
 status-switched-channel = Alterado para { $name }
 status-skipped-track = “{ $title }” foi pulada: { $reason }
 status-track-failed = Não foi possível tocar “{ $title }”: { $reason }
-status-track-from-device = “{ $title }” retomada de outro dispositivo. Pressione Reproduzir para continuar.
 status-track-disconnected = A conexão caiu ao tocar “{ $title }”. Pressione Reproduzir para continuar.

@@ -323,7 +323,6 @@ impl App {
         self.listened_at = q.watched_at;
         self.audio.send(AudioCmd::Stop);
         self.hold_at_start(&track);
-        self.toast(crate::tr!("status-track-from-device", title = track.title.as_str()));
     }
 
     /// `track` (the current one) waits at its start, paused, without loading audio: Play

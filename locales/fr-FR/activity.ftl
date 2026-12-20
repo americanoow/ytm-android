@@ -43,5 +43,4 @@ status-signed-out = Déconnecté
 status-switched-channel = Passage à { $name }
 status-skipped-track = « { $title } » ignoré : { $reason }
 status-track-failed = Impossible de lire « { $title } » : { $reason }
-status-track-from-device = « { $title } » repris depuis votre autre appareil. Appuyez sur Lecture pour continuer.
 status-track-disconnected = Connexion perdue pendant « { $title } ». Appuyez sur Lecture pour reprendre.

@@ -280,6 +280,35 @@ pub fn take_open_player() -> bool {
     OPEN_PLAYER.swap(false, Ordering::Relaxed)
 }
 
+static LIKE_REQUEST: AtomicBool = AtomicBool::new(false);
+/// What the notification's heart shows now, so it's only told when that changes.
+static LIKE_SHOWN: Mutex<Option<(bool, bool)>> = Mutex::new(None);
+
+/// The heart pressed on the notification or lock screen.
+fn request_like() {
+    LIKE_REQUEST.store(true, Ordering::Relaxed);
+    wake();
+}
+
+/// Whether the heart was pressed since the last call.
+pub fn take_like() -> bool {
+    LIKE_REQUEST.swap(false, Ordering::Relaxed)
+}
+
+/// The notification's heart: `None` while there's nothing to like (no song, or not signed
+/// in), else whether the song is liked. `label` names the button.
+pub fn media_liked(liked: Option<bool>, label: &str) {
+    let now = (liked.is_some(), liked.unwrap_or(false));
+    if LIKE_SHOWN.lock().unwrap_or_else(|e| e.into_inner()).replace(now) == Some(now) {
+        return;
+    }
+    with_activity(|env, activity| {
+        let label = env.new_string(label)?;
+        env.call_method(activity, "mediaLiked", "(ZZLjava/lang/String;)V", &[JValue::Bool(now.0.into()), JValue::Bool(now.1.into()), JValue::Object(&label)])?;
+        Ok(())
+    });
+}
+
 static OPEN_LINK: Mutex<Option<String>> = Mutex::new(None);
 
 /// A YouTube Music link opened with the app.

@@ -77,7 +77,9 @@ fn open_search(app: &mut App) {
     if !matches!(app.page, Page::Search(_)) {
         app.mobile.search_over = Some(app.page.clone());
     }
-    // The keyboard waits for a tap in the field: it covers half of what there is to see.
+    // Both the top bar's icon and the bottom bar's button have the keyboard up at once. The
+    // box holds the focus a moment: lost in the first frames, the keyboard went away again.
+    app.search_hold = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
 }
 
 fn close_search(app: &mut App) {

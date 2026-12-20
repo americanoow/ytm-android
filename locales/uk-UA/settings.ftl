@@ -283,8 +283,6 @@ settings-app-icon-named = Піктограма застосунку: { $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Дозволяє плагіну Stream Deck на цьому комп’ютері керувати відтворенням.
 settings-lastfm-connected = Прослуховування записуються до профілю { $name }.
 settings-lastfm-allow = Дозвольте доступ для ytm-rs на сторінці Last.fm, що відкрилася в браузері.
 settings-lastfm-desc = Записує прослуховування до вашого профілю Last.fm.

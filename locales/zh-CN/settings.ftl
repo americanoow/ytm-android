@@ -283,8 +283,6 @@ settings-app-icon-named = 应用程序图标：{ $name }
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = 让这台计算机上的 Stream Deck 插件控制播放。
 settings-lastfm-connected = 将您所玩的内容记录到 { $name } 的个人资料中。
 settings-lastfm-allow = 允许在浏览器中打开的 Last.fm 页面上使用 ytm-rs。
 settings-lastfm-desc = 将您播放的内容记录到您的 Last.fm 个人资料中。

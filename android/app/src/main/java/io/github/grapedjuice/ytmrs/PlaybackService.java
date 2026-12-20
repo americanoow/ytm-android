@@ -19,6 +19,7 @@ import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -42,7 +43,7 @@ public class PlaybackService extends Service {
     private static final int ID = 1;
 
     // controls.rs's event numbers.
-    private static final int PLAY = 0, PAUSE = 1, TOGGLE = 2, NEXT = 3, PREVIOUS = 4, STOP = 5, SEEK = 6;
+    private static final int PLAY = 0, PAUSE = 1, TOGGLE = 2, NEXT = 3, PREVIOUS = 4, STOP = 5, SEEK = 6, LIKE = 7;
     // controls.rs's states.
     private static final int STOPPED = 0, PLAYING = 2;
 
@@ -54,6 +55,9 @@ public class PlaybackService extends Service {
     private static long positionAt;
     private static int state = STOPPED;
     private static Bitmap art;
+    /** The heart of the song playing: whether it can be liked at all (signed in), whether it is, and the button's name. */
+    private static boolean likeAvailable, liked;
+    private static String likeLabel = "";
 
     private MediaSession session;
     private PowerManager.WakeLock wake;
@@ -83,6 +87,18 @@ public class PlaybackService extends Service {
             art = null;
             load(newCover);
         }
+        if (running != null) {
+            running.show();
+        }
+    }
+
+    static void liked(boolean available, boolean isLiked, String label) {
+        if (likeAvailable == available && liked == isLiked && likeLabel.equals(label)) {
+            return;
+        }
+        likeAvailable = available;
+        liked = isLiked;
+        likeLabel = label;
         if (running != null) {
             running.show();
         }
@@ -170,6 +186,13 @@ public class PlaybackService extends Service {
             public void onSeekTo(long millis) {
                 nativeMedia(SEEK, millis);
             }
+
+            @Override
+            public void onCustomAction(String action, Bundle extras) {
+                if ("like".equals(action)) {
+                    nativeMedia(LIKE, 0);
+                }
+            }
         });
         session.setActive(true);
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytm-rs:playback");
@@ -228,14 +251,18 @@ public class PlaybackService extends Service {
             metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         }
         session.setMetadata(metadata.build());
-        session.setPlaybackState(new PlaybackState.Builder()
+        PlaybackState.Builder playback = new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                         | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                         | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP)
                 // Stamped with when it was read: this is also redrawn for a new cover or a
                 // button, long after, which mustn't wind the progress bar back.
-                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, position, playing ? 1f : 0f, positionAt)
-                .build());
+                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, position, playing ? 1f : 0f, positionAt);
+        if (likeAvailable) {
+            // The media panel and the lock screen draw it from the session, beside the others.
+            playback.addCustomAction(new PlaybackState.CustomAction.Builder("like", likeLabel, liked ? R.drawable.ic_liked : R.drawable.ic_like).build());
+        }
+        session.setPlaybackState(playback.build());
         if (playing) {
             wake.acquire();
             if (!focused) {
@@ -259,8 +286,11 @@ public class PlaybackService extends Service {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .addAction(action(android.R.drawable.ic_media_previous, PREVIOUS))
                 .addAction(action(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, TOGGLE))
-                .addAction(action(android.R.drawable.ic_media_next, NEXT))
-                .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
+                .addAction(action(android.R.drawable.ic_media_next, NEXT));
+        if (likeAvailable) {
+            builder.addAction(action(liked ? R.drawable.ic_liked : R.drawable.ic_like, LIKE, likeLabel));
+        }
+        builder.setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         if (art != null) {
             builder.setLargeIcon(art);
         }
@@ -274,9 +304,13 @@ public class PlaybackService extends Service {
     }
 
     private Notification.Action action(int icon, int button) {
+        return action(icon, button, "");
+    }
+
+    private Notification.Action action(int icon, int button, String label) {
         Intent intent = new Intent(this, PlaybackService.class).putExtra("button", button);
         PendingIntent send = PendingIntent.getService(this, button + 1, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Action.Builder(Icon.createWithResource(this, icon), "", send).build();
+        return new Notification.Action.Builder(Icon.createWithResource(this, icon), label, send).build();
     }
 
     @Override

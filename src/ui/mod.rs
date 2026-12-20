@@ -20,6 +20,7 @@ mod form;
 mod hotkeys;
 mod integrations;
 mod jam;
+mod month;
 mod karaoke;
 mod lists;
 mod lyric_prefs;
@@ -33,6 +34,7 @@ mod pace;
 mod pages;
 mod palette;
 mod playback;
+mod praise;
 mod queue;
 mod ratings;
 mod responses;
@@ -93,6 +95,8 @@ pub enum Page {
     Transfer,
     /// Listen together.
     Jam,
+    /// The month's top five artists and songs, from Last.fm or ListenBrainz.
+    Month,
 }
 
 #[derive(Clone, Copy, PartialEq, Hash, Debug)]
@@ -237,6 +241,8 @@ pub(super) fn queue_float_layer() -> egui::LayerId {
 
 /// User intents collected while drawing; applied after the frame's UI pass.
 pub enum Action {
+    /// A line for the toast: what a swipe on a song did.
+    Toast(String),
     Play(Vec<Track>, usize),
     /// The songs a list was narrowed to: they stay the whole queue, however much more of
     /// the list comes in.
@@ -828,6 +834,9 @@ pub struct App {
     mobile: mobile::Mobile,
     /// Give the search box its focus back (removing a past search takes it away).
     search_refocus: bool,
+    /// Until when the search box takes the focus back, after the phone's Search button:
+    /// lost in the first frames, the keyboard it asked for was put away at once.
+    search_hold: Option<std::time::Instant>,
     /// A past search was removed during the current press: the rows below slide up
     /// under the held pointer, and must not go too.
     forget_held: bool,
@@ -1342,6 +1351,7 @@ impl App {
             search_focused: false,
             mobile: Default::default(),
             search_refocus: false,
+            search_hold: None,
             forget_held: false,
             search_menu: false,
             forgetting: None,
@@ -1858,7 +1868,9 @@ impl App {
 
     /// How long the toast stays before it fades: long enough to reach its Undo, if it has one.
     fn toast_hold(&self) -> f32 {
-        let secs = self.look().app.toast_look.secs.max(1.5);
+        // A long message, an error's say, takes longer to read: about a second more for every twenty letters.
+        let long = self.toast.as_ref().map_or(0.0, |(m, _)| 1.5 + m.chars().count() as f32 * 0.05);
+        let secs = self.look().app.toast_look.secs.max(1.5).max(long);
         if self.undo.is_some() { secs.max(7.0) } else { secs }
     }
 
@@ -1963,6 +1975,17 @@ impl eframe::App for App {
             self.np_open = false;
             self.settings_open = false;
             self.actions.push(Action::OpenLink(link, false));
+        }
+        #[cfg(target_os = "android")]
+        {
+            // The notification's heart, both ways: pressed there, and showing what's liked.
+            if crate::android::take_like()
+                && let Some(a) = self.heard_like_action(!self.heard_liked())
+            {
+                self.actions.push(a);
+            }
+            let liked = (self.logged_in && self.playing_id().is_some()).then(|| self.heard_liked());
+            crate::android::media_liked(liked, if liked == Some(true) { crate::tr!("ui-unlike") } else { crate::tr!("ui-like") });
         }
         for a in std::mem::take(&mut self.actions) {
             self.apply(a);

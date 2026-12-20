@@ -923,13 +923,10 @@ impl Window {
 
     pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {}
 
-    pub fn set_ime_allowed(&self, allowed: bool) {
-        if allowed {
-            self.app.show_soft_input(true);
-        } else {
-            self.app.hide_soft_input(true);
-        }
-    }
+    // ytm-rs: the app runs the keyboard itself, on a view of its own (src/android/). Asked
+    // for here too, on the activity's window, the two undid each other: a second tap in a
+    // field put the keyboard away for good.
+    pub fn set_ime_allowed(&self, _allowed: bool) {}
 
     pub fn set_ime_purpose(&self, _purpose: ImePurpose) {}
 

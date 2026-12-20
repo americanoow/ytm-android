@@ -94,3 +94,21 @@ ui-oldest-first = Oldest first
 ui-recent = Recent
 ui-view-grid = Grid
 ui-view-list = List
+swipe-liked = Liked “{ $title }”
+month-menu = Your month in music
+month-title = Your month in music
+month-connect = Connect ListenBrainz in Settings › Connections and your top artists and songs of the month show up here.
+month-open-settings = Open settings
+month-from = From { $source }, for { $user }
+month-top-artists = Top artists
+month-top-songs = Top songs
+month-plays =
+    { $count ->
+        [one] { $count } play
+       *[other] { $count } plays
+    }
+month-empty = Nothing played this month yet.
+month-error = Couldn't get your month: { $error }
+month-retry = Try again
+month-refresh = Refresh
+settings-lastfm-key-suspended = This build has no working Last.fm key. It needs its own, from last.fm/api/account/create.

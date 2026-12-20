@@ -1,6 +1,6 @@
-//! Signing in on Android, with the interface of the desktop's `login.rs`: Google's own
-//! page in a web view; Spotify with a cookie pasted from a browser. Java asks
-//! (SignIn.java); the answer comes back through `answered`.
+//! Signing in on Android, with the interface of the desktop's `login.rs`: Google's or
+//! Spotify's own page in a web view. Java shows it (SignIn.java); the answer comes back
+//! through `answered`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -36,16 +36,19 @@ pub fn spawn(site: Site, _: PathBuf, done: impl FnOnce(Outcome) + Send + 'static
     }
     match site {
         Site::Google => crate::android::call_with_strings("signInGoogle", &[]),
-        Site::Spotify => crate::android::call_with_strings(
-            "signIn",
-            &[crate::tr!("transfer-sign-in-spotify"), crate::tr!("android-paste-cookies"), crate::tr!("android-paste-spotify-hint"), crate::tr!("android-confirm"), crate::tr!("android-cancel")],
-        ),
+        Site::Spotify => crate::android::call_with_strings("signInSpotify", &[]),
     }
 }
 
-/// SignIn.java's answer. 0: canceled, 1: cookies (the web session's, or pasted).
+/// SignIn.java's answer. 0: canceled, 1: the web session's cookies.
 pub(super) fn answered(kind: i32, value: String) {
-    let Some((site, done)) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    let Some((site, done)) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        // No Google or Spotify sign-in is open, so the window closed by hand was Last.fm's.
+        if kind == 0 {
+            crate::lastfm::cancel_sign_in();
+        }
+        return;
+    };
     std::thread::spawn(move || {
         let outcome = match kind {
             1 => pasted(site, &value),

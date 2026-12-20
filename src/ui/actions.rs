@@ -161,6 +161,7 @@ impl App {
                     self.prefetch_next();
                 }
             }
+            Action::Toast(msg) => self.toast(msg),
             Action::Enqueue(t) => {
                 let entry = super::jam::host_entry(self, t, false);
                 let start = self.queue.enqueue(entry);

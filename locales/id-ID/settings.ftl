@@ -336,8 +336,6 @@ settings-app-icon-warp = Warp
 
 ## Connections
 
-settings-stream-deck = Stream Deck
-settings-stream-deck-desc = Izinkan plugin Stream Deck di komputer ini untuk mengontrol pemutaran.
 settings-lastfm-connected = Lagu yang kamu putar di-scrobble ke profil { $name }.
 settings-lastfm-allow = Izinkan ytm-rs di halaman Last.fm yang kebuka di browsermu.
 # After "Last.fm: ", when signing in wasn't allowed on that page in time.

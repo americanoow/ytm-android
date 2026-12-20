@@ -46,5 +46,11 @@ pub fn scrolling<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R
         return contents(ui);
     }
     let room = ui.ctx().content_rect().height() - 6.0 * MARGIN;
-    egui::ScrollArea::vertical().max_height(room).show(ui, contents).inner
+    let scroll_id = ui.make_persistent_id("mobile-sheet-scroll");
+    let out = egui::ScrollArea::vertical().id_salt("mobile-sheet-scroll").max_height(room).show(ui, |ui| {
+        super::super::widgets::android_fling(ui, scroll_id);
+        contents(ui)
+    });
+    super::super::widgets::finish_fling(ui.ctx(), out.id, out.state.clamped_offset().y, out.content_size.y - out.inner_rect.height());
+    out.inner
 }

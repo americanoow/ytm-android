@@ -23,7 +23,7 @@ bloco: do mais útil para o menos.
 | Login | A página do Google numa `WebView`, onde se digita a conta e a senha | Entrar sem digitar a senha (linha abaixo) |
 | Conta do aparelho sem senha | O token OAuth é recusado (`UNREGISTERED_ON_API_CONSOLE`) e o endereço de sessão web (`weblogin`) ainda leva à página de senha do Google. O app **não** imita a assinatura do YouTube Music | Só com um caminho que o Google ou o microG aceitem para este app |
 | Guarda dos cookies | Arquivo na pasta privada do app (`vault.rs`) | Cifrar com uma chave do Android Keystore |
-| Login do Spotify (transferência) | Colar o cookie `sp_dc` | Mesma WebView |
+| Login do Spotify (transferência) | A página do próprio Spotify numa WebView | Conferir no aparelho, inclusive o login com Google, Facebook ou Apple |
 
 ## Reprodução
 
