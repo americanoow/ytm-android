@@ -140,6 +140,8 @@ pub struct Shared {
     /// A podcast feed's file (`Media::Feed`): MP3 mostly, which seeks by estimate,
     /// since an exact seek in MP3 reads every frame before the spot.
     pub feed: bool,
+    /// A visionOS file (`mark_visionos_file`): what YouTube may refuse past its start.
+    visionos_file: std::sync::atomic::AtomicBool,
     /// HLS: each segment's start (s). Its blocks are the segments.
     pub segments: Option<Arc<[f64]>>,
     /// Flips to true once the download task has stopped (complete, failed or cancelled).
@@ -200,6 +202,7 @@ impl Shared {
             loudness_db,
             opus,
             feed,
+            visionos_file: std::sync::atomic::AtomicBool::new(false),
             segments,
             done: tokio::sync::watch::Sender::new(false),
             changed: tokio::sync::Notify::new(),
@@ -207,6 +210,15 @@ impl Shared {
             on_refused: Mutex::new(None),
             refusal_told: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// It's the visionOS player's file, not its HLS or another source's stream.
+    pub fn mark_visionos_file(&self) {
+        self.visionos_file.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn visionos_file(&self) -> bool {
+        self.visionos_file.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// A buffer that already holds the whole file (a downloaded song).

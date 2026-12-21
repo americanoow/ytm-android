@@ -2346,7 +2346,10 @@ impl Backend {
     }
 
     fn stream_usable(&self, s: &Arc<Shared>) -> bool {
-        s.error().is_none() && !(self.visionos_hls.load(Ordering::Relaxed) && s.segments.is_none() && !s.is_complete())
+        // Only visionOS's own files are what it cuts off: the flag doesn't say a thing of
+        // another source's (a Premium account's, yt-dlp's), which the video, asking visionOS
+        // anonymously, may set it for.
+        s.error().is_none() && !(self.visionos_hls.load(Ordering::Relaxed) && s.visionos_file() && !s.is_complete())
     }
 
     fn cancel_if_not_current(&self, s: &Arc<Shared>) {
@@ -2663,6 +2666,9 @@ impl Backend {
             None => log::info!("stream {video_id}: {} bytes {} from {source:?}", s.size, s.kind()),
         }
         let shared = s.buffer(prefetch);
+        if source == Source::VisionOs && s.starts.is_none() {
+            shared.mark_visionos_file();
+        }
         if source == Source::YtDlpAfterBotCheck {
             shared.mark_after_bot_check();
         }
@@ -2722,6 +2728,12 @@ impl Backend {
                 Ok(s.media)
             })
         })
+    }
+
+    /// Whether visionOS's file URLs are refused partway here, so its HLS plays instead: the
+    /// video player reads it, and sets it when it finds that out first.
+    pub fn visionos_hls_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.visionos_hls.clone()
     }
 
     /// Resolves the video's stream afresh, for a request that got a 403, and hands back the
