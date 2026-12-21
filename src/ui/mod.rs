@@ -667,6 +667,9 @@ pub struct App {
     keep_screen_on: bool,
     high_quality: bool,
     backup_stream: bool,
+    /// Settings › Account: the account counts as having YouTube Music Premium, for when
+    /// the check misses it (#1220).
+    music_premium: bool,
     /// Settings › Playback › Find speakers on your network, which network speakers need.
     local_network: bool,
     backup_prompt: BackupPrompt,
@@ -1052,6 +1055,8 @@ impl App {
         backend.set_high_quality(get("high_quality").is_none_or(|v| v == "1"));
         let backup_stream = get("backup_stream").is_some_and(|v| v == "1");
         backend.set_backup_stream(backup_stream);
+        let music_premium = get("music_premium").is_some_and(|v| v == "1");
+        backend.set_music_premium(music_premium);
         let hide_explicit = get("hide_explicit").is_some_and(|v| v == "1");
         crate::listenbrainz::init(backend.data_dir());
         let restricted_mode = get("restricted_mode").is_some_and(|v| v == "1");
@@ -1199,6 +1204,7 @@ impl App {
             keep_screen_on: get("keep_screen_on").is_some_and(|v| v == "1"),
             high_quality: get("high_quality").is_none_or(|v| v == "1"),
             backup_stream,
+            music_premium,
             local_network: get("local_network").is_some_and(|v| v == "1"),
             backup_prompt: BackupPrompt::default(),
             reveal_backup_setting: false,
@@ -2557,6 +2563,7 @@ impl eframe::App for App {
         storage.set_string("keep_screen_on", b(self.keep_screen_on));
         storage.set_string("high_quality", b(self.high_quality));
         storage.set_string("backup_stream", b(self.backup_stream));
+        storage.set_string("music_premium", b(self.music_premium));
         storage.set_string("local_network", b(self.local_network));
         storage.set_string("play_songs", b(self.play_songs));
         storage.set_string("show_video", b(self.show_video));

@@ -1125,6 +1125,9 @@ pub struct Backend {
     /// for its 256 kbps stream instead of the anonymous 128 kbps one.
     hq: Arc<std::sync::atomic::AtomicBool>,
     backup_stream: Arc<std::sync::atomic::AtomicBool>,
+    /// Settings › Account › My account has YouTube Music Premium: the account counts as
+    /// Premium whatever the check says (`is_premium`).
+    music_premium: Arc<std::sync::atomic::AtomicBool>,
     /// Explicit songs are hidden: a music video's song version has to be clean.
     clean: Arc<std::sync::atomic::AtomicBool>,
     /// The visionOS player's file URLs were refused past 1 MiB this session (YouTube
@@ -1165,7 +1168,7 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), refusals: Default::default(), songs: Default::default(), batch: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), music_premium: Default::default(), visionos_hls: Default::default(), refusals: Default::default(), songs: Default::default(), batch: Default::default() };
         backend.keep_signed_in();
         Ok(backend)
     }
@@ -3051,16 +3054,17 @@ impl Backend {
 
     /// For a song visionOS says isn't available, ask the signed-in web player: an RSS
     /// episode plays from its feed, and a song it plays comes from it with Premium, else
-    /// from yt-dlp. A video that's gone costs that one request, as it did before.
+    /// from yt-dlp (`signed_in_retry_source`). A video that's gone costs that one request,
+    /// as it did before.
     async fn signed_in_retry(&self, session: &webmusic::Session, video_id: &str, want: Want, cancel: ytdlp::Cancel<'_>) -> anyhow::Result<(Source, ResolvedStream)> {
         if !self.refused(video_id, Source::Feed)
             && let Some(feed) = session.feed(&self.http(), &self.jsc, video_id).await?
         {
             return Ok((Source::Feed, self.feed_stream(feed).await?));
         }
-        let source = if self.is_premium(session).await { Source::WebMusic } else { Source::YtDlp };
+        let premium = self.is_premium(session).await;
         // iOS Producer, after this, may still have it.
-        anyhow::ensure!(!self.refused(video_id, source), "{source:?} refused this song lately");
+        let source = signed_in_retry_source(premium, |s| self.refused(video_id, s)).ok_or_else(|| anyhow::anyhow!("{:?} refused this song lately", Source::YtDlp))?;
         Ok((source, self.resolve_from(source, video_id, want, cancel).await?))
     }
 
@@ -3201,23 +3205,33 @@ impl Backend {
     /// The Premium check has answered, and the account doesn't have it. Doesn't ask or
     /// wait: while a check is running, it's not known yet.
     fn known_not_premium(&self) -> bool {
-        self.premium.try_lock().is_ok_and(|p| matches!(*p, Ok(false)))
+        !self.music_premium.load(Ordering::Relaxed) && self.premium.try_lock().is_ok_and(|p| matches!(*p, Ok(false)))
     }
 
-    /// Premium accounts can stream signed-in web player URLs without a PO token.
+    /// Premium accounts can stream signed-in web player URLs without a PO token. With
+    /// Settings › Account › My account has YouTube Music Premium on, the account has it
+    /// without asking; should YouTube refuse a stream after all, the song plays from the
+    /// next source in line (`note_refusal`).
     async fn is_premium(&self, session: &webmusic::Session) -> bool {
         const PREMIUM_RETRY: std::time::Duration = std::time::Duration::from_secs(300);
+        if self.music_premium.load(Ordering::Relaxed) {
+            return true;
+        }
         let mut premium = self.premium.lock().await;
         match *premium {
             Ok(p) => return p,
             Err(Some(at)) if at.elapsed() < PREMIUM_RETRY => return false,
             Err(_) => {}
         }
-        match session.is_premium(&self.http()).await {
-            Ok(p) => {
-                log::info!("account has Premium: {p}");
-                *premium = Ok(p);
-                p
+        match session.premium(&self.http()).await {
+            Ok(from) => {
+                match from {
+                    Some(webmusic::PremiumFrom::YouTube) => log::info!("account has Premium: true (YouTube Premium)"),
+                    Some(webmusic::PremiumFrom::Music) => log::info!("account has Premium: true (YouTube Music Premium)"),
+                    None => log::info!("account has Premium: false"),
+                }
+                *premium = Ok(from.is_some());
+                from.is_some()
             }
             Err(e) => {
                 log::warn!("Premium check failed: {e:#}");
@@ -3284,6 +3298,28 @@ impl Backend {
             self.audio.send(AudioCmd::ClearNext);
             self.clear_staged();
         }
+    }
+
+    /// Settings › Account › My account has YouTube Music Premium. The next song, fetched
+    /// ahead as the account was taken to be, is fetched again. (Turned on in Settings, the
+    /// signed-in player is warmed there, `warm_signed_in`; at launch it is anyway.)
+    pub fn set_music_premium(&self, on: bool) {
+        let mut prefetched = self.prefetched.lock().unwrap();
+        if self.music_premium.swap(on, Ordering::Relaxed) != on {
+            let next = prefetched.take();
+            drop(prefetched);
+            self.drop_next(next);
+        }
+    }
+
+    /// The next song's stream, fetched ahead and staged, goes: it's opened again when due.
+    fn drop_next(&self, prefetched: Option<(String, Arc<Shared>)>) {
+        if let Some((_, stream)) = prefetched {
+            stream.cancel();
+        }
+        self.audio.status.staged_gen.store(0, Ordering::Release);
+        self.audio.send(AudioCmd::ClearNext);
+        self.clear_staged();
     }
 
     /// Explicit songs hidden, and whether YouTube's Restricted Mode is asked for as well.
@@ -3368,6 +3404,13 @@ enum Source {
 fn signed_in_order(premium: bool, safari: bool, blocked: bool, refused: impl Fn(Source) -> bool) -> Vec<Source> {
     let ytdlp = if blocked { Source::YtDlpAfterBotCheck } else { Source::YtDlp };
     [premium.then_some(Source::WebMusic), (safari && blocked).then_some(Source::SafariHls), Some(ytdlp)].into_iter().flatten().filter(|&s| !refused(s)).collect()
+}
+
+/// The one signed-in player `signed_in_retry` asks: Premium's web player, else yt-dlp.
+/// One that refused the song's stream lately (`refused`) is passed over, so an account
+/// taken to have Premium by mistake still gets yt-dlp. `None`: each one refused it.
+fn signed_in_retry_source(premium: bool, refused: impl Fn(Source) -> bool) -> Option<Source> {
+    [premium.then_some(Source::WebMusic), Some(Source::YtDlp)].into_iter().flatten().find(|&s| !refused(s))
 }
 
 /// Whether visionOS's file is out for a song: it refused the song's stream lately
@@ -3863,6 +3906,134 @@ mod resolve_tests {
         assert_eq!(signed_in_order(false, true, true, |s| s == SafariHls), [YtDlpAfterBotCheck]);
         // Each one refused: none is left, and the song fails rather than loops.
         assert!(signed_in_order(true, true, true, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_signed_in_retry_falls_back_to_ytdlp() {
+        use Source::*;
+        let none = |_: Source| false;
+        assert_eq!(signed_in_retry_source(false, none), Some(YtDlp));
+        assert_eq!(signed_in_retry_source(true, none), Some(WebMusic));
+        // Taken to have Premium, and the web player refused it: yt-dlp, not nothing.
+        assert_eq!(signed_in_retry_source(true, |s| s == WebMusic), Some(YtDlp));
+        assert_eq!(signed_in_retry_source(false, |s| s == YtDlp), None);
+        assert_eq!(signed_in_retry_source(true, |_| true), None);
+    }
+
+    #[test]
+    fn a_video_goes_past_visionos_where_its_audio_does() {
+        assert!(video_elsewhere(&refused("UNPLAYABLE", "This video is not available")));
+        assert!(video_elsewhere(&refused("ERROR", "This video is unavailable")));
+        assert!(video_elsewhere(&refused("LOGIN_REQUIRED", "Sign in to confirm your age")));
+        assert!(video_elsewhere(&refused("UNPLAYABLE", "This video is only available to Music Premium members")));
+        assert!(video_elsewhere(&innertube::NoH264.into()));
+        // Passing failures: no player's answer.
+        assert!(!video_elsewhere(&anyhow::anyhow!("operation timed out")));
+        assert!(!video_elsewhere(&anyhow::anyhow!("couldn't get a YouTube visitor ID")));
+    }
+
+    #[test]
+    fn listed_videos_are_kept_for_who_asked_until_they_get_old() {
+        use std::time::{Duration, SystemTime};
+        let expiring = |at: u64| ytdlp::tests::video_at(&format!("https://example.invalid/videoplayback?expire={at}&itag=136"));
+        let unix = 1_797_700_000;
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(unix);
+        let l = ListedVideos::default();
+        let videos = expiring(unix + 6 * 3600);
+        assert_eq!(l.get("a", (1, 0), now), None);
+        l.add("a", (1, 0), videos.clone(), now);
+        assert_eq!(l.get("a", (1, 0), now), Some(videos.clone()));
+        assert_eq!(l.get("b", (1, 0), now), None);
+        // Another account or channel, another exit of the proxy's.
+        assert_eq!(l.get("a", (2, 0), now), None);
+        assert_eq!(l.get("a", (1, 1), now), None);
+        assert!(l.get("a", (1, 0), now + LISTED_KEPT - Duration::from_secs(1)).is_some());
+        assert_eq!(l.get("a", (1, 0), now + LISTED_KEPT), None);
+        assert_eq!(l.get("a", (1, 0), now - Duration::from_secs(1)), None);
+        // A URL about to expire, or that doesn't say when.
+        l.add("a", (1, 0), expiring(unix + LISTED_LEFT + 60), now);
+        assert!(l.get("a", (1, 0), now + Duration::from_secs(60)).is_some());
+        assert_eq!(l.get("a", (1, 0), now + Duration::from_secs(61)), None);
+        l.add("a", (1, 0), ytdlp::tests::video_at("https://example.invalid/videoplayback?itag=136"), now);
+        assert_eq!(l.get("a", (1, 0), now), None);
+        // That it listed none is remembered too.
+        l.add("a", (1, 0), vec![], now);
+        assert_eq!(l.get("a", (1, 0), now), Some(vec![]));
+        // Old ones go as others come.
+        l.add("b", (1, 0), videos, now + LISTED_KEPT);
+        assert_eq!(l.lists.lock().unwrap().len(), 1);
+        l.forget("b");
+        assert!(l.lists.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn listed_videos_go_once_their_url_is_refused() {
+        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_797_700_000);
+        let url = |host: &str, of: &str| format!("https://{host}.googlevideo.com/videoplayback?expire=1797721600&mn=sn-a,sn-b&fvip=2&of={of}");
+        let l = ListedVideos::default();
+        let listed = || ["a", "b"].map(|id| l.get(id, (1, 0), now).is_some());
+        for refused in [url("rr4---sn-a", "a"), url("rr2---sn-b", "a")] {
+            for id in ["a", "b"] {
+                l.add(id, (1, 0), ytdlp::tests::video_at(&url("rr4---sn-a", id)), now);
+            }
+            // A newer run's, or visionOS's refusal.
+            l.forget_refused("a", &url("rr4---sn-a", "older"));
+            assert_eq!(listed(), [true, true]);
+            l.forget_refused("a", &refused);
+            assert_eq!(listed(), [false, true]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_listed_video_that_wont_open_takes_one_more_run() {
+        // What came of it, and what was done for it.
+        async fn tried(listed: Option<&'static str>, opens: &str, cancelled: bool) -> (anyhow::Result<&'static str>, Vec<&'static str>) {
+            let done = std::sync::Mutex::new(Vec::new());
+            let run = async {
+                done.lock().unwrap().push("run");
+                Ok("new")
+            };
+            let open = async |v| {
+                done.lock().unwrap().push(v);
+                if v == opens { Ok(v) } else { Err(anyhow::anyhow!("403")) }
+            };
+            let got = listed_or_run(listed, run, open, &|| cancelled).await;
+            (got, done.into_inner().unwrap())
+        }
+        let (got, done) = tried(Some("old"), "old", false).await;
+        assert_eq!((got.unwrap(), done), ("old", vec!["old"]));
+        let (got, done) = tried(Some("old"), "new", false).await;
+        assert_eq!((got.unwrap(), done), ("new", vec!["old", "run", "new"]));
+        // Once only, and not for a run's own.
+        let (got, done) = tried(Some("old"), "", false).await;
+        assert!(got.is_err() && done == ["old", "run", "new"], "{done:?}");
+        let (got, done) = tried(None, "", false).await;
+        assert!(got.is_err() && done == ["run", "new"], "{done:?}");
+        // Nothing would show it any more.
+        let (got, done) = tried(Some("old"), "new", true).await;
+        assert!(got.is_err() && done == ["old"], "{done:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_video_waits_for_its_audios_lookup_unless_its_moot() {
+        use std::time::Duration;
+        let l = ListedVideos::default();
+        assert!(l.looked("a", &|| false).await);
+        let (first, second) = (l.looking("a"), l.looking("a"));
+        // Another song's lookup isn't waited for, and one that's moot ends the wait.
+        assert!(l.looked("b", &|| false).await);
+        assert!(!l.looked("a", &|| true).await);
+        let start = tokio::time::Instant::now();
+        tokio::spawn(async move {
+            drop(first);
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            drop(second);
+        });
+        assert!(l.looked("a", &|| false).await);
+        assert!(start.elapsed() >= Duration::from_secs(8) && start.elapsed() < Duration::from_secs(9));
+        // Those that are over don't pile up.
+        let _c = l.looking("c");
+        assert_eq!(l.looking.lock().unwrap().len(), 1);
     }
 
     #[test]
