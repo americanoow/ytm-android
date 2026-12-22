@@ -23,7 +23,7 @@ log = "0.4.34"
 memmap2 = "0.9.11"
 raw-window-handle = "0.6"
 rodio = { version = "0.22.2", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3"] }
-rquickjs = "0.14.0"
+rquickjs = "0.15.0"
 roxmltree = "0.21.1"
 serde = { version = "1.0.229", features = ["derive"] }
 skrifa = "0.44.0"
@@ -99,7 +99,7 @@ android_logger = { version = "0.15", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["android-native-activity"] }
 jni = "0.21"
 ndk-context = "0.1"
-rquickjs = { version = "0.14.0", features = ["bindgen"] }
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "gzip", "json", "socks"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 
