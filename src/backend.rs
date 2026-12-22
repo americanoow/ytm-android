@@ -19,7 +19,8 @@ use crate::lyrics::{self, LyricsSet};
 use crate::model::{self, Card, Target, Thumb, Track, sized};
 use crate::stream::{self, Shared};
 use crate::innertube::Want;
-use crate::{innertube, jsc, webmusic, ytdlp, ytm, ytmapi};
+use crate::jsc::Script;
+use crate::{innertube, jsc, tv, webmusic, ytdlp, ytm, ytmapi};
 
 #[derive(Default)]
 pub struct UnlikeVersions {
@@ -1135,6 +1136,8 @@ pub struct Backend {
     visionos_hls: Arc<std::sync::atomic::AtomicBool>,
     /// Sources whose stream of a song was refused lately: it reopens from the next one.
     refusals: Arc<Refusals>,
+    /// Whether the TV player (`Source::Tv`) is worth asking just now.
+    tv: Arc<std::sync::Mutex<tv::Record>>,
     /// Song versions of music videos looked up this session (`None`: there's none), by
     /// video and whether the account has Premium (which gets YouTube's own pairs). One
     /// cell each, so a prefetch and the play of the same video share a lookup.
@@ -1168,7 +1171,7 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), music_premium: Default::default(), visionos_hls: Default::default(), refusals: Default::default(), songs: Default::default(), batch: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), music_premium: Default::default(), visionos_hls: Default::default(), refusals: Default::default(), tv: Default::default(), songs: Default::default(), batch: Default::default() };
         backend.keep_signed_in();
         Ok(backend)
     }
@@ -1252,6 +1255,7 @@ impl Backend {
     async fn forget_session(&self) {
         self.api.sign_out();
         *self.premium.lock().await = Err(None);
+        *self.tv.lock().unwrap() = Default::default();
         let profile = self.login_profile();
         let _ = tokio::task::spawn_blocking(move || crate::login::forget(&profile)).await;
     }
@@ -1867,6 +1871,7 @@ impl Backend {
                 Req::SetCookie(input) => {
                     self.set_cookie(&input).await?;
                     *self.premium.lock().await = Err(None);
+                    *self.tv.lock().unwrap() = Default::default();
                     self.warm_signed_in();
                     log::info!("signed in");
                     Resp::LoggedIn(true)
@@ -2476,7 +2481,7 @@ impl Backend {
         self.rt.spawn(async move {
             // The player request needs the current signatureTimestamp, or YouTube
             // leaves out the stats URL. Without a solver, try anyway as before.
-            let sts = match this.jsc.player(&this.http()).await {
+            let sts = match this.jsc.player(&this.http(), Script::Web).await {
                 Ok(p) => Some(p.sts),
                 Err(e) => {
                     log::debug!("report play of {id} without signatureTimestamp: {e:#}");
@@ -2691,21 +2696,34 @@ impl Backend {
     }
 
     /// Should `source`'s stream be refused for good (HTTP 403s past its URL refreshes), the
-    /// song is opened from the next source in line for a while, not this one again.
+    /// song is opened from the next source in line for a while, not this one again. So it is
+    /// however the TV player's stream fails: yt-dlp may well have better luck.
     fn note_refusal(&self, shared: &Shared, source: Source, video_id: &str) {
-        let (refusals, hls, id) = (self.refusals.clone(), self.visionos_hls.clone(), video_id.to_owned());
-        shared.on_refused(move || {
-            log::warn!("{id}: {source:?} refused its stream; trying the next source from now on");
+        let (refusals, hls, id, tv) = (self.refusals.clone(), self.visionos_hls.clone(), video_id.to_owned(), self.tv.clone());
+        if source == Source::Tv {
+            shared.gives_way();
+        }
+        shared.on_refused(move |for_good| {
+            log::warn!("{id}: {source:?} {} its stream; trying the next source from now on", if for_good { "refused" } else { "broke off" });
             // visionOS's HLS, next in line, goes before its file once the song reopens.
             if source == Source::VisionOs && !hls.swap(true, Ordering::Relaxed) {
                 log::warn!("visionOS file streams are refused here past 1 MiB; playing HLS from now on");
             }
-            refusals.add(&id, source, std::time::Instant::now());
+            let now = std::time::Instant::now();
+            if source == Source::Tv && for_good {
+                tv.lock().unwrap().refused(true, now);
+            }
+            refusals.add(&id, source, now);
         });
     }
 
-    /// Whether `source` refused its stream of `video_id` lately (`note_refusal`).
+    /// Whether `source` refused its stream of `video_id` lately (`note_refusal`), or, for the
+    /// TV player, failed on the song, or was turned away or timed out on several.
     fn refused(&self, video_id: &str, source: Source) -> bool {
+        if source == Source::Tv && self.tv.lock().unwrap().resting(std::time::Instant::now()) {
+            log::info!("{video_id}: Tv failed several songs or cut one off lately; passing it over");
+            return true;
+        }
         let refused = self.refusals.has(video_id, source, std::time::Instant::now());
         if refused {
             log::info!("{video_id}: {source:?} refused it lately; passing it over");
@@ -2945,17 +2963,17 @@ impl Backend {
         let best = want != Want::Play;
         let hq = best || self.hq.load(Ordering::Relaxed);
         if best
-            && !self.jsc.ready()
+            && !self.jsc.ready(Script::Web)
             && let Some(session) = self.api.account()
             && self.is_premium(&session).await
-            && let Err(e) = self.jsc.warm(&self.http()).await
+            && let Err(e) = self.jsc.warm(&self.http(), Script::Web).await
         {
             log::warn!("solver warm-up failed: {e:#}");
         }
         // High quality needs the signed-in player's solver. Until it's prepared (a new
         // install, a new player version: ~5 s or more), play standard quality at once.
         // Without Premium it's never prepared, and standard quality is all there is.
-        let solver_ready = self.jsc.ready();
+        let solver_ready = self.jsc.ready(Script::Web);
         if hq && !solver_ready && self.api.account().is_some() && !self.known_not_premium() {
             log::info!("{video_id}: solver not ready yet, standard quality for now");
             self.warm_signed_in();
@@ -3054,44 +3072,53 @@ impl Backend {
 
     /// For a song visionOS says isn't available, ask the signed-in web player: an RSS
     /// episode plays from its feed, and a song it plays comes from it with Premium, else
-    /// from yt-dlp (`signed_in_retry_source`). A video that's gone costs that one request,
-    /// as it did before.
+    /// from the TV player or yt-dlp (`signed_in_retry_sources`). A video that's gone costs
+    /// that one request, as it did before.
     async fn signed_in_retry(&self, session: &webmusic::Session, video_id: &str, want: Want, cancel: ytdlp::Cancel<'_>) -> anyhow::Result<(Source, ResolvedStream)> {
         if !self.refused(video_id, Source::Feed)
             && let Some(feed) = session.feed(&self.http(), &self.jsc, video_id).await?
         {
             return Ok((Source::Feed, self.feed_stream(feed).await?));
         }
-        let premium = self.is_premium(session).await;
+        let premium = self.premium_answer(session).await;
+        for source in signed_in_retry_sources(premium, |s| self.refused(video_id, s)) {
+            match self.resolve_from(source, video_id, want, cancel).await {
+                Ok(s) => return Ok((source, s)),
+                Err(e) if source == Source::Tv && !e.is::<ytdlp::Cancelled>() => {
+                    log::warn!("{source:?} failed for {video_id} ({e:#})");
+                }
+                Err(e) => return Err(e),
+            }
+        }
         // iOS Producer, after this, may still have it.
-        let source = signed_in_retry_source(premium, |s| self.refused(video_id, s)).ok_or_else(|| anyhow::anyhow!("{:?} refused this song lately", Source::YtDlp))?;
-        Ok((source, self.resolve_from(source, video_id, want, cancel).await?))
+        anyhow::bail!("{:?} refused this song lately", Source::YtDlp)
     }
 
     /// A song visionOS can't play, from the signed-in players in turn (`signed_in_order`).
     /// `blocked`: visionOS ran into YouTube's bot check.
     async fn signed_in(&self, session: &webmusic::Session, video_id: &str, want: Want, blocked: bool, cancel: ytdlp::Cancel<'_>) -> anyhow::Result<(Source, ResolvedStream)> {
-        let premium = self.is_premium(session).await;
+        let premium = self.premium_answer(session).await;
         // Downloads stay on the file stream: they're saved as the file it is.
         let safari = want == Want::Play && self.backup_stream.load(Ordering::Relaxed);
         let mut last = None;
         let mut feed_asked = false;
         for source in signed_in_order(premium, safari, blocked, |s| self.refused(video_id, s)) {
             // Should visionOS ask to sign in for an episode of a podcast added by RSS
-            // (it says those aren't available too), the web player has its file.
-            if source != Source::WebMusic
+            // (it says those aren't available too), the web player has its file. (The TV
+            // player goes first: it's one quick request, and has no such file to play.)
+            if !matches!(source, Source::WebMusic | Source::Tv)
                 && !std::mem::replace(&mut feed_asked, true)
                 && let Some(s) = self.rss_episode(session, video_id).await?
             {
                 return Ok((Source::Feed, s));
             }
-            match self.resolve_from(source, video_id, if source == Source::WebMusic { want } else { Want::Aac }, cancel).await {
+            match self.resolve_from(source, video_id, if matches!(source, Source::WebMusic | Source::Tv) { want } else { Want::Aac }, cancel).await {
                 Ok(s) => return Ok((source, s)),
                 // Skipped while it waited: no next source.
                 Err(e) if e.is::<ytdlp::Cancelled>() => return Err(e),
                 Err(e) => {
                     log::warn!("{source:?} failed for {video_id} ({e:#})");
-                    last = Some(e);
+                    last = error_to_show(source, e).or(last);
                 }
             }
         }
@@ -3153,6 +3180,7 @@ impl Backend {
                 let feed = session.feed(&self.http(), &self.jsc, video_id).await?.ok_or_else(|| anyhow::anyhow!("not an RSS podcast episode"))?;
                 self.feed_stream(feed).await?
             }
+            Source::Tv => self.run_tv(video_id, want, cancel).await?,
             Source::YtDlp | Source::YtDlpAfterBotCheck | Source::SafariHls => {
                 let session = self.api.account().ok_or_else(|| anyhow::anyhow!("sign in to play this song"))?;
                 let format = if source == Source::SafariHls { ytdlp::Format::SafariHls } else { ytdlp::Format::File };
@@ -3169,6 +3197,62 @@ impl Backend {
                 }
             }
         })
+    }
+
+    /// The TV player's stream of `video_id`, once YouTube lets it be fetched. A song it fails on isn't asked of it
+    /// again for a while, nor any once it's turned away or times out on a few in a row (`refused`).
+    async fn run_tv(&self, video_id: &str, want: Want, cancel: ytdlp::Cancel<'_>) -> anyhow::Result<ResolvedStream> {
+        // Its Opus is visionOS's, which plays too.
+        let want = if want == Want::Play { Want::Opus } else { want };
+        let prepared = self.jsc.prepared(Script::Tv);
+        // Prepared behind the song, which yt-dlp plays sooner than that's done.
+        if prepared.as_ref().is_none_or(|(_, old)| *old) {
+            self.warm_signed_in();
+        }
+        let (player, _) = prepared.ok_or_else(|| anyhow::anyhow!("its player script isn't prepared yet"))?;
+        let asked = std::time::Instant::now();
+        let found = self.tv_stream(&player, video_id, want, cancel).await;
+        match &found {
+            Ok(_) => self.tv.lock().unwrap().worked(asked),
+            Err(e) if e.is::<ytdlp::Cancelled>() => {}
+            Err(e) => {
+                let now = std::time::Instant::now();
+                self.refusals.add(video_id, Source::Tv, now);
+                if tv::turned_away(e) {
+                    self.tv.lock().unwrap().refused(false, now);
+                } else if e.is::<tv::TimedOut>() {
+                    // Found out behind the song, which goes on to yt-dlp meanwhile.
+                    let (tv, http) = (self.tv.clone(), self.http());
+                    self.rt.spawn(async move {
+                        if tv::online(&http).await {
+                            tv.lock().unwrap().refused(false, now);
+                        }
+                    });
+                }
+            }
+        }
+        let tv::Found { stream: s, user_agent, .. } = found?;
+        Ok(ResolvedStream { media: stream::Media::File(s.url), starts: None, size: s.size, duration_ms: s.duration_ms, user_agent: user_agent.to_owned(), loudness_db: s.loudness_db, opus: s.opus })
+    }
+
+    async fn tv_stream(&self, player: &jsc::Player, video_id: &str, want: Want, cancel: ytdlp::Cancel<'_>) -> anyhow::Result<tv::Found> {
+        // It takes well under a second when it works, and yt-dlp still has to run when not.
+        let limit = std::time::Duration::from_secs(if crate::proxy::active().resolve().is_some() { 15 } else { 5 });
+        let http = self.http();
+        let session = self.api.account().ok_or_else(|| anyhow::anyhow!("signed out"))?;
+        let ask = async {
+            let visitor = match &session.visitor_data {
+                Some(v) => v.clone(),
+                None => self.api.visitor_data(false).await?,
+            };
+            tv::audio_stream(&http, &session, &visitor, &self.jsc, player, video_id, want).await
+        };
+        let found = unless(cancel, tokio::time::timeout(limit, ask)).await.ok_or(ytdlp::Cancelled)?.map_err(|_| tv::TimedOut(limit))??;
+        let asked = std::time::Instant::now();
+        ytdlp::wait_for_file(&http, &found.stream.url, found.user_agent, found.available_at, cancel).await?;
+        unless(cancel, tv::opens(&http, &found.stream.url, found.user_agent, found.stream.size)).await.ok_or(ytdlp::Cancelled)??;
+        log::info!("TV: {video_id} open after {} ms", asked.elapsed().as_millis());
+        Ok(found)
     }
 
     /// An RSS podcast episode's file, fetched from where its redirects (trackers, mostly)
@@ -3189,14 +3273,16 @@ impl Backend {
 
     /// Get the signed-in playback path ready in the background, so the first Premium-only
     /// or age-restricted song doesn't wait for the Premium check or the solver setup that
-    /// each new YouTube player version needs (~5 s, every few days).
+    /// each new YouTube player version needs (~5 s, every few days). Premium's web player
+    /// and the TV player, for the other accounts, each need a script of their own; neither
+    /// is prepared while it's not known which.
     pub fn warm_signed_in(&self) {
         let this = self.clone();
         self.rt.spawn(async move {
             let Some(session) = this.api.account() else { return };
-            if this.is_premium(&session).await
-                && let Err(e) = this.jsc.warm(&this.http()).await
-            {
+            let Some(premium) = this.premium_answer(&session).await else { return };
+            let script = if premium { Script::Web } else { Script::Tv };
+            if let Err(e) = this.jsc.warm(&this.http(), script).await {
                 log::warn!("solver warm-up failed: {e:#}");
             }
         });
@@ -3213,14 +3299,19 @@ impl Backend {
     /// without asking; should YouTube refuse a stream after all, the song plays from the
     /// next source in line (`note_refusal`).
     async fn is_premium(&self, session: &webmusic::Session) -> bool {
+        self.premium_answer(session).await == Some(true)
+    }
+
+    /// [`Self::is_premium`], or `None` when the check failed, now or minutes ago.
+    async fn premium_answer(&self, session: &webmusic::Session) -> Option<bool> {
         const PREMIUM_RETRY: std::time::Duration = std::time::Duration::from_secs(300);
         if self.music_premium.load(Ordering::Relaxed) {
-            return true;
+            return Some(true);
         }
         let mut premium = self.premium.lock().await;
         match *premium {
-            Ok(p) => return p,
-            Err(Some(at)) if at.elapsed() < PREMIUM_RETRY => return false,
+            Ok(p) => return Some(p),
+            Err(Some(at)) if at.elapsed() < PREMIUM_RETRY => return None,
             Err(_) => {}
         }
         match session.premium(&self.http()).await {
@@ -3231,12 +3322,12 @@ impl Backend {
                     None => log::info!("account has Premium: false"),
                 }
                 *premium = Ok(from.is_some());
-                from.is_some()
+                Some(from.is_some())
             }
             Err(e) => {
                 log::warn!("Premium check failed: {e:#}");
                 *premium = Err(Some(std::time::Instant::now()));
-                false
+                None
             }
         }
     }
@@ -3393,24 +3484,41 @@ enum Source {
     WebMusic,
     /// An RSS podcast episode's file, which the web player finds without Premium.
     Feed,
+    /// YouTube's TV app, without Premium (`tv`): what it doesn't play is yt-dlp's.
+    Tv,
     YtDlp,
     YtDlpAfterBotCheck,
     SafariHls,
 }
 
 /// The signed-in players a song visionOS can't play tries in turn: Premium's web player,
-/// the Safari HLS backup (`safari`: playback with the setting on) after a bot check, then
-/// yt-dlp. Those that refused the song's stream lately (`refused`) are passed over.
-fn signed_in_order(premium: bool, safari: bool, blocked: bool, refused: impl Fn(Source) -> bool) -> Vec<Source> {
+/// or the TV player without Premium (neither when that couldn't be told, `premium` being
+/// `None`), the Safari HLS backup (`safari`: playback with the setting on) after a bot
+/// check, then yt-dlp. Those that refused the song's stream lately (`refused`) are passed
+/// over.
+fn signed_in_order(premium: Option<bool>, safari: bool, blocked: bool, refused: impl Fn(Source) -> bool) -> Vec<Source> {
     let ytdlp = if blocked { Source::YtDlpAfterBotCheck } else { Source::YtDlp };
-    [premium.then_some(Source::WebMusic), (safari && blocked).then_some(Source::SafariHls), Some(ytdlp)].into_iter().flatten().filter(|&s| !refused(s)).collect()
+    [for_account(premium), (safari && blocked).then_some(Source::SafariHls), Some(ytdlp)].into_iter().flatten().filter(|&s| !refused(s)).collect()
 }
 
-/// The one signed-in player `signed_in_retry` asks: Premium's web player, else yt-dlp.
-/// One that refused the song's stream lately (`refused`) is passed over, so an account
-/// taken to have Premium by mistake still gets yt-dlp. `None`: each one refused it.
-fn signed_in_retry_source(premium: bool, refused: impl Fn(Source) -> bool) -> Option<Source> {
-    [premium.then_some(Source::WebMusic), Some(Source::YtDlp)].into_iter().flatten().find(|&s| !refused(s))
+/// Why `source` failed on a song, for the user should no other play it. Not the TV player's
+/// reasons: it stands in for yt-dlp, and with that passed over, the song was refused.
+fn error_to_show(source: Source, e: anyhow::Error) -> Option<anyhow::Error> {
+    (source != Source::Tv).then_some(e)
+}
+
+/// The signed-in player that's only for accounts with Premium, or without.
+fn for_account(premium: Option<bool>) -> Option<Source> {
+    premium.map(|yes| if yes { Source::WebMusic } else { Source::Tv })
+}
+
+/// The signed-in players `signed_in_retry` asks: Premium's web player, else yt-dlp, and
+/// without Premium the TV player before that. One that refused the song's stream lately
+/// (`refused`) is passed over, so an account taken to have Premium by mistake still gets
+/// yt-dlp. None: each one refused it.
+fn signed_in_retry_sources(premium: Option<bool>, refused: impl Fn(Source) -> bool) -> Vec<Source> {
+    let most = if premium == Some(true) { 1 } else { 2 };
+    [for_account(premium), Some(Source::YtDlp)].into_iter().flatten().filter(|&s| !refused(s)).take(most).collect()
 }
 
 /// Whether visionOS's file is out for a song: it refused the song's stream lately
@@ -3896,28 +4004,42 @@ mod resolve_tests {
     fn a_refused_player_is_passed_over_for_the_next() {
         use Source::*;
         let none = |_: Source| false;
-        assert_eq!(signed_in_order(false, false, false, none), [YtDlp]);
-        assert_eq!(signed_in_order(true, true, false, none), [WebMusic, YtDlp]);
+        assert_eq!(signed_in_order(Some(false), false, false, none), [Tv, YtDlp]);
+        assert_eq!(signed_in_order(Some(true), true, false, none), [WebMusic, YtDlp]);
         // The Safari backup only stands in after a bot check, with the setting on.
-        assert_eq!(signed_in_order(false, false, true, none), [YtDlpAfterBotCheck]);
-        assert_eq!(signed_in_order(true, true, true, none), [WebMusic, SafariHls, YtDlpAfterBotCheck]);
+        assert_eq!(signed_in_order(Some(false), false, true, none), [Tv, YtDlpAfterBotCheck]);
+        assert_eq!(signed_in_order(Some(false), true, true, none), [Tv, SafariHls, YtDlpAfterBotCheck]);
+        assert_eq!(signed_in_order(Some(true), true, true, none), [WebMusic, SafariHls, YtDlpAfterBotCheck]);
         // A refusal moves the song on, rather than back to the same player.
-        assert_eq!(signed_in_order(true, true, true, |s| s == WebMusic), [SafariHls, YtDlpAfterBotCheck]);
-        assert_eq!(signed_in_order(false, true, true, |s| s == SafariHls), [YtDlpAfterBotCheck]);
+        assert_eq!(signed_in_order(Some(true), true, true, |s| s == WebMusic), [SafariHls, YtDlpAfterBotCheck]);
+        assert_eq!(signed_in_order(Some(false), true, true, |s| s == SafariHls), [Tv, YtDlpAfterBotCheck]);
+        // The Premium check failed: the account may have it, so neither's player is asked.
+        assert_eq!(signed_in_order(None, true, true, none), [SafariHls, YtDlpAfterBotCheck]);
+        // Without the TV player, just as it was before there was one.
+        assert_eq!(signed_in_order(Some(false), false, false, |s| s == Tv), [YtDlp]);
+        assert_eq!(signed_in_order(Some(false), true, true, |s| s == Tv), [SafariHls, YtDlpAfterBotCheck]);
         // Each one refused: none is left, and the song fails rather than loops.
-        assert!(signed_in_order(true, true, true, |_| true).is_empty());
+        assert!(signed_in_order(Some(true), true, true, |_| true).is_empty());
+    }
+
+    #[test]
+    fn the_tv_players_reasons_arent_shown() {
+        assert!(error_to_show(Source::Tv, anyhow::anyhow!("its player script isn't prepared yet")).is_none());
+        assert_eq!(error_to_show(Source::YtDlp, anyhow::anyhow!("no format")).unwrap().to_string(), "no format");
     }
 
     #[test]
     fn a_signed_in_retry_falls_back_to_ytdlp() {
         use Source::*;
         let none = |_: Source| false;
-        assert_eq!(signed_in_retry_source(false, none), Some(YtDlp));
-        assert_eq!(signed_in_retry_source(true, none), Some(WebMusic));
+        assert_eq!(signed_in_retry_sources(Some(false), none), [Tv, YtDlp]);
+        assert_eq!(signed_in_retry_sources(Some(false), |s| s == Tv), [YtDlp]);
+        assert_eq!(signed_in_retry_sources(None, none), [YtDlp]);
+        assert_eq!(signed_in_retry_sources(Some(true), none), [WebMusic]);
         // Taken to have Premium, and the web player refused it: yt-dlp, not nothing.
-        assert_eq!(signed_in_retry_source(true, |s| s == WebMusic), Some(YtDlp));
-        assert_eq!(signed_in_retry_source(false, |s| s == YtDlp), None);
-        assert_eq!(signed_in_retry_source(true, |_| true), None);
+        assert_eq!(signed_in_retry_sources(Some(true), |s| s == WebMusic), [YtDlp]);
+        assert_eq!(signed_in_retry_sources(Some(false), |s| s == YtDlp), [Tv]);
+        assert!(signed_in_retry_sources(Some(true), |_| true).is_empty());
     }
 
     #[test]
@@ -4127,7 +4249,7 @@ mod download_source_tests {
     /// nothing on record, or failed otherwise.
     fn ended(how: &str) -> Arc<Shared> {
         let shared = Shared::new(1, 0, None, false, false);
-        shared.on_refused(|| {});
+        shared.on_refused(|_| {});
         match how {
             "done" => {}
             "refused" => shared.fail_for_test("range 0-0: 403 Forbidden", true, true),

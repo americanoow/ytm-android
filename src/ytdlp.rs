@@ -100,9 +100,10 @@ const PROBE_EVERY: Duration = Duration::from_millis(250);
 fn after_probe(status: Option<u16>, left: Duration) -> Option<Duration> {
     match status {
         Some(200 | 206) => None,
-        Some(403) => Some(left.min(PROBE_EVERY)),
+        // Held back, or the request got no answer (a dropped connection): asked again.
+        Some(403) | None => Some(left.min(PROBE_EVERY)),
         // Not the hold: the rest of the wait, as before.
-        _ => Some(left),
+        Some(_) => Some(left),
     }
 }
 
@@ -160,6 +161,29 @@ async fn wait_until_open<F: Future<Output = Option<u16>>>(until: tokio::time::In
             }
         }
     }
+}
+
+/// How long a stream that's `available_at` is still held back.
+fn held_back(available_at: Option<f64>) -> anyhow::Result<Duration> {
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+    let wait = wait_for(available_at, now)?;
+    if !wait.is_zero() {
+        log::info!("waiting up to {:.1} s for the stream, as YouTube asks", wait.as_secs_f64());
+    }
+    Ok(wait)
+}
+
+/// Waits until the file at `url` may be fetched.
+pub async fn wait_for_file(http: &reqwest::Client, url: &str, user_agent: &str, available_at: Option<f64>, cancel: Cancel<'_>) -> anyhow::Result<()> {
+    let wait = held_back(available_at)?;
+    if !wait.is_zero() {
+        let probe = |left| {
+            let get = http.get(url).header("User-Agent", user_agent).header(reqwest::header::RANGE, "bytes=0-0").timeout(left);
+            async move { get.send().await.ok().map(|r| r.status().as_u16()) }
+        };
+        wait_until_open(tokio::time::Instant::now() + wait, cancel, probe).await?;
+    }
+    Ok(())
 }
 
 /// Path to an up-to-date `name` in the data folder, downloading `asset` from the latest
@@ -249,20 +273,9 @@ pub async fn resolve(http: &reqwest::Client, data_dir: &Path, cookie: &str, vide
     let data_dir = data_dir.to_owned();
     let (cookie, video_id) = (cookie.to_owned(), video_id.to_owned());
     let mut s = tokio::task::spawn_blocking(move || run(&bin, runtime.as_deref(), &data_dir, &video_id, &cookie, format)).await??;
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-    let wait = wait_for(s.available_at, now)?;
-    if !wait.is_zero() {
-        log::info!("waiting up to {:.1} s for the stream, as YouTube asks", wait.as_secs_f64());
-        match format {
-            Format::SafariHls => pause(wait, cancel).await?,
-            Format::File => {
-                let probe = |left| {
-                    let get = http.get(&s.url).header("User-Agent", &s.user_agent).header(reqwest::header::RANGE, "bytes=0-0").timeout(left);
-                    async move { get.send().await.ok().map(|r| r.status().as_u16()) }
-                };
-                wait_until_open(tokio::time::Instant::now() + wait, cancel, probe).await?;
-            }
-        }
+    match format {
+        Format::SafariHls => pause(held_back(s.available_at)?, cancel).await?,
+        Format::File => wait_for_file(http, &s.url, &s.user_agent, s.available_at, cancel).await?,
     }
     // The range downloader needs the exact size; yt-dlp sometimes only estimates it.
     if format == Format::File && s.size == 0 {
@@ -482,9 +495,10 @@ mod tests {
         // Still held back: asked again soon, but not past `available_at`.
         assert_eq!(after_probe(Some(403), left), Some(PROBE_EVERY));
         assert_eq!(after_probe(Some(403), Duration::from_millis(100)), Some(Duration::from_millis(100)));
-        // Some other answer, or none: the rest of the wait, as before probing.
+        // A connection dropped says nothing: asked again as well.
+        assert_eq!(after_probe(None, left), Some(PROBE_EVERY));
+        // Some other answer: the rest of the wait, as before probing.
         assert_eq!(after_probe(Some(500), left), Some(left));
-        assert_eq!(after_probe(None, left), Some(left));
     }
 
     #[tokio::test(start_paused = true)]
@@ -524,7 +538,7 @@ mod tests {
         assert_eq!(probes.load(Ordering::Relaxed), 1);
         assert_eq!(tokio::time::Instant::now(), start);
 
-        // Skipped during the rest of a wait (a probe that failed): it ends within a step.
+        // Skipped during the rest of a wait (a server error): it ends within a step.
         let start = tokio::time::Instant::now();
         let skipped = Arc::new(AtomicBool::new(false));
         let later = skipped.clone();
@@ -535,7 +549,7 @@ mod tests {
         let probes = AtomicUsize::new(0);
         let probe = |_| {
             probes.fetch_add(1, Ordering::Relaxed);
-            async { None }
+            async { Some(500) }
         };
         let cancel = || skipped.load(Ordering::Relaxed);
         assert!(wait_until_open(start + Duration::from_secs(30), &cancel, probe).await.is_err());

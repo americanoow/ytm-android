@@ -63,6 +63,7 @@ mod translate;
 mod tray;
 #[cfg_attr(target_os = "android", path = "android/turnstile.rs")]
 mod turnstile;
+mod tv;
 mod ui;
 mod update;
 mod video;
