@@ -591,3 +591,16 @@ settings-downloads-and-counting = { $count ->
    *[other] { $shown } downloads and counting
 }
 settings-counting-downloads = Counting downloads…
+
+## Remembered songs: those with an equalizer, speed and effects of their own.
+
+settings-remembered-songs = Remembered songs
+# In a song's list of settings, after its speed: { $preset } is an equalizer preset, "Custom" or "Off".
+settings-remembered-eq = Equalizer: { $preset }
+settings-remembered-forget = Forget
+settings-remembered-forget-all = Forget all
+settings-remembered-count =
+    { $count ->
+        [one] { $count } song
+       *[other] { $count } songs
+    }

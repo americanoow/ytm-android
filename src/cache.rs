@@ -3,6 +3,7 @@
 //! the helpers playback runs on, and logs stay.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Folders in the data folder that are only a cache.
@@ -147,6 +148,20 @@ pub fn size_text(bytes: u64) -> String {
     } else {
         crate::tr!("settings-size-mb", size = (mb.round() as u64).to_string())
     }
+}
+
+/// Write `bytes` to `path` whole: beside it first, then moved in, so a crash leaves no half
+/// a file. The spare is named for this write alone, since two tasks can write one file at once.
+/// If the write or the move fails, the spare goes.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("{}.{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 #[cfg(test)]

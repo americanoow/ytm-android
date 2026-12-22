@@ -124,8 +124,9 @@ pub enum Req {
     Canvas(Track),
     /// Resolve and download a track ahead of time so skipping to it is instant.
     Prefetch { video_id: String, song_of: Option<Track> },
-    /// Open and queue the next track's decoder ahead of the current song's end for gapless playback.
-    StageNext { video_id: String, after: u64, generation: u64, song_of: Option<Track>, fallback_duration_ms: u64 },
+    /// Open and queue the next track's decoder ahead of the current song's end for gapless playback,
+    /// to play at `speed`.
+    StageNext { video_id: String, after: u64, generation: u64, song_of: Option<Track>, fallback_duration_ms: u64, speed: Arc<crate::audio::tempo::Speed> },
     /// A staged gapless track began playing: promote its buffer to `current` and report the play.
     GaplessStarted { video_id: String, generation: u64 },
     Like { video_id: String, like: bool },
@@ -1694,8 +1695,8 @@ impl Backend {
                     self.prefetch(video_id, song_of).await?;
                     return Ok(None);
                 }
-                Req::StageNext { video_id, after, generation, song_of, fallback_duration_ms } => {
-                    self.stage_next(&video_id, after, generation, song_of.as_ref(), fallback_duration_ms).await?;
+                Req::StageNext { video_id, after, generation, song_of, fallback_duration_ms, speed } => {
+                    self.stage_next(&video_id, after, generation, song_of.as_ref(), fallback_duration_ms, speed).await?;
                     return Ok(None);
                 }
                 Req::GaplessStarted { video_id, generation } => {
@@ -2371,7 +2372,7 @@ impl Backend {
 
     /// Open the next song's decoder ahead of the current track's end and queue it for
     /// gapless handoff. Errors fail quietly so normal end-of-track advance still runs.
-    async fn stage_next(&self, listed: &str, after: u64, generation: u64, song_of: Option<&Track>, fallback_duration_ms: u64) -> anyhow::Result<()> {
+    async fn stage_next(&self, listed: &str, after: u64, generation: u64, song_of: Option<&Track>, fallback_duration_ms: u64, speed: Arc<crate::audio::tempo::Speed>) -> anyhow::Result<()> {
         let still_staged = || {
             self.audio.status.wanted_gen.load(Ordering::Relaxed) == after
                 && self.audio.status.staged_gen.load(Ordering::Acquire) == generation
@@ -2440,7 +2441,7 @@ impl Backend {
                     // Pre-decode the first Tempo block and warm head blocks off the audio thread
                     // so the real-time callback never stalls on the network at handoff.
                     let song_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
-                    let tempo = Box::new(crate::audio::tempo::Tempo::new(decoder, this.audio.status.speed_arc(), std::time::Duration::ZERO, song_ms.clone()));
+                    let tempo = Box::new(crate::audio::tempo::Tempo::new(decoder, speed, std::time::Duration::ZERO, song_ms.clone()));
                     shared2.warm_head(std::time::Duration::from_secs(1));
                     if valid() {
                         this.audio.send(AudioCmd::QueueNext { after, generation, tempo, song_ms, shared: shared2, fallback_duration_ms });
