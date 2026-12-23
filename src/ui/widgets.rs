@@ -1336,6 +1336,17 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
     response
 }
 
+/// Paints a menu's look (frost, fill, edge and shadow) on `rect`, for a small popup that
+/// opens on hover and so can't be a [`menu_popup`]. `opacity` is what `ui` fades in by.
+pub(super) fn menu_panel(ui: &Ui, rect: Rect, radius: f32, opacity: f32) {
+    if let Some(look) = crate::preset::active().app.glass.menu {
+        crate::shader::frost(ui.painter(), rect, crate::shader::Frost { look, radius, opacity, fade: 0.0 });
+    }
+    let frame = theme::menu_frame(ui.style()).inner_margin(0).corner_radius(radius);
+    // egui paints a frame's edge around what it's given.
+    ui.painter().add(frame.paint(rect.shrink(frame.stroke.width)));
+}
+
 /// Frosts behind an open popup and lets it pop in, as the theme has it.
 fn popup_extras(ctx: &egui::Context, id: egui::Id) {
     let open = egui::Popup::is_id_open(ctx, id);
@@ -3508,6 +3519,38 @@ mod go_to_album_tests {
     fn without_an_album_there_is_no_go_to_album() {
         let t = Track { id: "F9apex1lPEw".into(), video: true, ..Default::default() };
         assert_eq!(go_to_album(&t, None), None);
+    }
+}
+
+#[cfg(test)]
+mod menu_look_tests {
+    use egui::{Color32, Pos2, RawInput, Rect, Shape, epaint::RectShape, vec2};
+
+    use crate::theme;
+
+    /// Every filled box in `shapes`, with those inside groups.
+    fn boxes(shape: &Shape, out: &mut Vec<RectShape>) {
+        match shape {
+            Shape::Vec(all) => all.iter().for_each(|s| boxes(s, out)),
+            Shape::Rect(r) => out.push(r.clone()),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_hover_popup_is_painted_as_a_menu_inside_its_rect() {
+        let ctx = egui::Context::default();
+        ctx.all_styles_mut(|s| s.visuals.window_fill = Color32::RED);
+        let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), vec2(140.0, 40.0));
+        let mut out = ctx.run_ui(RawInput::default(), |ui| super::menu_panel(ui, rect, 20.0, 1.0));
+        out.textures_delta.clear();
+        let mut painted = Vec::new();
+        out.shapes.iter().for_each(|s| boxes(&s.shape, &mut painted));
+        let v = &ctx.global_style().visuals;
+        let frame = RectShape::new(rect, 20.0, theme::menu_fill(), v.window_stroke, egui::StrokeKind::Inside);
+        for want in [v.popup_shadow.as_shape(rect, 20.0), frame] {
+            assert!(painted.contains(&want), "no {want:?} in {painted:?}");
+        }
     }
 }
 
