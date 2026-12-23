@@ -1036,11 +1036,12 @@ impl App {
             let title = self.current().map(|t| t.title.clone()).unwrap_or_default();
             let has_next = !self.queue.at_end() && self.queue.index.is_some();
             let age_restricted = msg.contains("age-restricted") || msg.contains("confirm your age");
-            // Skipping can't help when the account is the problem: the rest of
-            // an album like this needs it too. Stop on the song instead.
+            // Skipping can't help when the account or the connection is the problem: the
+            // rest of an album like this needs it too. Stop on the song instead.
             if let Some(block) = account_block(&msg, self.logged_in) {
                 self.skip_streak = 0;
                 self.toast(match block {
+                    AccountBlock::Connection => crate::tr!("status-track-failed", title = title.as_str(), reason = msg.as_str()),
                     AccountBlock::Premium => crate::tr!("status-play-premium", title = title.as_str()),
                     AccountBlock::SignIn => crate::tr!("status-play-sign-in", title = title.as_str()),
                 });
@@ -1212,17 +1213,20 @@ mod download_summary_tests {
     }
 }
 
-/// When a song failed because of the account (Premium-only, or needs signing in),
-/// the message to show instead of skipping: the rest of an album like that fails the
-/// same way.
+/// When a song failed because of the account (Premium-only, or needs signing in) or the
+/// connection (YouTube refuses it), the message to show instead of skipping: the rest of
+/// an album like that fails the same way.
 enum AccountBlock {
+    Connection,
     Premium,
     SignIn,
 }
 
 fn account_block(msg: &str, logged_in: bool) -> Option<AccountBlock> {
     let m = msg.to_ascii_lowercase();
-    if m.contains("premium") {
+    if msg == crate::tr!("backend-connection-refused") || msg == crate::tr!("backend-connection-refused-signed-out") {
+        Some(AccountBlock::Connection)
+    } else if m.contains("premium") {
         Some(AccountBlock::Premium)
     } else if !logged_in && (m.contains("sign in") || m.contains("age-restricted") || m.contains("confirm your age")) {
         Some(AccountBlock::SignIn)
@@ -1233,7 +1237,8 @@ fn account_block(msg: &str, logged_in: bool) -> Option<AccountBlock> {
 
 #[cfg(test)]
 mod account_block_tests {
-    use super::account_block;
+    use super::{AccountBlock, account_block};
+
 
     #[test]
     fn account_errors_stop_instead_of_skipping() {
@@ -1241,5 +1246,17 @@ mod account_block_tests {
         assert!(account_block("sign in to play this song", true).is_none());
         assert!(account_block("This video is only available to Music Premium members", true).is_some());
         assert!(account_block("decode: end of stream", false).is_none());
+    }
+
+    #[test]
+    fn a_refused_connection_stops_with_its_own_message() {
+        // Signed in or not, and never "Sign in to play": that's for what an account opens.
+        for signed_out in [true, false] {
+            let msg = format!("{:#}", anyhow::Error::from(crate::proxy::ConnectionRefused { signed_out }));
+            assert!(msg.contains("VPN"), "{msg}");
+            assert_eq!(msg.contains("Signing in"), signed_out);
+            assert!(matches!(account_block(&msg, !signed_out), Some(AccountBlock::Connection)));
+        }
+        assert!(matches!(account_block("sign in to play this song", false), Some(AccountBlock::SignIn)));
     }
 }
