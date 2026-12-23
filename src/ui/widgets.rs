@@ -747,6 +747,11 @@ fn steady_url(ctx: &egui::Context, base: &str, px: u32) -> String {
     }
 }
 
+/// The note on a cover's empty panel when there is no cover to draw.
+pub fn cover_note(ui: &Ui, rect: Rect) {
+    icon_at(ui, rect.center(), icon::MUSIC, rect.width().min(rect.height()) * 0.3, theme::text_faint());
+}
+
 /// Paint a cover image (square-cropped, CDN-resized) with a placeholder underneath.
 pub fn paint_cover(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom: f32) {
     cover_shown(ui, rect, thumbs, radius, zoom);
@@ -852,6 +857,10 @@ pub fn paint_list_cover(ui: &Ui, rect: Rect, thumbs: &[Thumb], id: &str, radius:
 /// song, album or playlist) drawn from `url` at `px` can't be had (see [`cover_failed`]).
 /// `song` is only asked then.
 fn file_cover_from(ui: &Ui, key: &str, url: Option<&str>, px: u32, song: impl FnOnce() -> Option<String>) -> Option<(egui::load::SizedTexture, Rect)> {
+    // Covers hidden: a downloaded song's file cover is a cover too, so it goes the same way.
+    if crate::covers::hidden() {
+        return None;
+    }
     let ctx = ui.ctx();
     let failed = match url {
         Some(url) => {
@@ -931,7 +940,7 @@ fn cover_px_shown(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom: f32,
     let px = fetch_px(px);
     ui.painter().rect_filled(rect, radius, theme::glass_panel(0.07));
     let Some(t) = pick_thumb(thumbs, px.min(544)) else {
-        icon_at(ui, rect.center(), icon::MUSIC, rect.width() * 0.3, theme::text_faint());
+        cover_note(ui, rect);
         return false;
     };
     let mut uv = t.square_uv();
@@ -971,7 +980,12 @@ pub fn paint_cover_corners(ui: &Ui, rect: Rect, song: &Track, corners: CornerRad
         egui::Image::from_texture(texture).uv(uv).corner_radius(corners).paint_at(ui, rect);
         return;
     }
-    let Some(t) = pick_thumb(&song.thumbs, px.min(544)) else { return };
+    let Some(t) = pick_thumb(&song.thumbs, px.min(544)) else {
+        if crate::covers::hidden() {
+            cover_note(ui, rect);
+        }
+        return;
+    };
     let url = steady_url(ui.ctx(), &t.url, px);
     if let Ok(egui::load::TexturePoll::Ready { texture }) = egui::Image::new(url).load_for_size(ui.ctx(), rect.size()) {
         egui::Image::from_texture(texture).uv(t.square_uv()).corner_radius(corners).paint_at(ui, rect);
@@ -1025,7 +1039,12 @@ pub fn paint_disc(ui: &Ui, center: Pos2, r: f32, song: &Track, angle: f32, tint:
     let (texture, uv) = if let Some(file) = file_cover(ui, song, px) {
         file
     } else {
-        let Some(t) = pick_thumb(&song.thumbs, px.min(544)) else { return };
+        let Some(t) = pick_thumb(&song.thumbs, px.min(544)) else {
+            if crate::covers::hidden() {
+                cover_note(ui, Rect::from_center_size(center, Vec2::splat(r * 2.0)));
+            }
+            return;
+        };
         let url = steady_url(ui.ctx(), &t.url, px);
         // While it loads, the loader wakes the UI once it's ready.
         let Ok(egui::load::TexturePoll::Ready { texture }) = egui::Image::new(url).load_for_size(ui.ctx(), Vec2::splat(r * 2.0)) else { return };
@@ -2346,7 +2365,11 @@ pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: 
         if let Some(url) = strap_thumb {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
             ui.painter().circle_filled(r.center(), 20.0, theme::glass(0.1));
-            paint_remote(ui, url, r, 20.0, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            if crate::covers::hidden() {
+                cover_note(ui, r);
+            } else {
+                paint_remote(ui, url, r, 20.0, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
             ui.add_space(4.0);
         }
         ui.vertical(|ui| {

@@ -24,6 +24,7 @@ mod backend;
 mod bidi;
 mod cache;
 mod canvas;
+mod covers;
 mod deeplink;
 mod destination;
 mod discord;

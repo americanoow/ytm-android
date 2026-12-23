@@ -1299,7 +1299,9 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let is_album = c.is_album;
     let look = &crate::preset::active();
     // Under the art, fading out down the header: one more picture, already loaded for the cover.
-    if let Some(a) = look.app.immersive_header {
+    if let Some(a) = look.app.immersive_header
+        && !crate::covers::hidden()
+    {
         let top = ui.cursor().min;
         let band = Rect::from_min_max(pos2(ui.max_rect().left(), top.y), pos2(ui.max_rect().right(), top.y + 340.0));
         // On a pale page the picture stays faint: dark text goes over it.
@@ -1326,7 +1328,10 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         };
         let img = if look.app.header_art_hover != 1.0 { Rect::from_center_size(img.center(), img.size() * (1.0 + (look.app.header_art_hover - 1.0) * theme::anim_bool(ui.ctx(), "header-art-h", img_resp.hovered(), 0.2))) } else { img };
         let [sy, sb, sa] = look.app.header_art_shadow.unwrap_or([0.0, 40.0, 0.5]);
-        widgets::soft_shadow(ui, img.translate(vec2(0.0, sy)), 10.0, sb, sa);
+        // An empty tile is see-through: a shadow would show inside it.
+        if !crate::covers::hidden() {
+            widgets::soft_shadow(ui, img.translate(vec2(0.0, sy)), 10.0, sb, sa);
+        }
         widgets::paint_list_cover(ui, img, &c.thumbs, id, theme::card_radius() + 2.0, 1.0);
         widgets::download_veil(ui, img, theme::card_radius() + 2.0, id);
         // Over the download's veil, so the pencil isn't split by it.
@@ -1604,7 +1609,9 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         let vis_h = (img_ratio / (w / hero_h)).min(1.0);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, vis_h));
         ui.painter().rect_filled(hero, 14.0, theme::glass_panel(0.07));
-        widgets::paint_remote(ui, &t.url, hero, 14.0, uv, Color32::WHITE);
+        if !crate::covers::hidden() {
+            widgets::paint_remote(ui, &t.url, hero, 14.0, uv, Color32::WHITE);
+        }
     } else {
         ui.painter().rect_filled(hero, 14.0, theme::with_alpha(accent, 0.25));
     }
@@ -3381,6 +3388,14 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
         divider(ui);
         setting_row(ui, tr!("settings-centered-search-bar"), Some(tr!("settings-centered-search-bar-desc")), |ui| {
             toggle(ui, &mut app.centered_search_bar, tr!("settings-centered-search-bar"));
+        });
+        divider(ui);
+        setting_row(ui, tr!("settings-hide-covers"), Some(tr!("settings-hide-covers-desc")), |ui| {
+            let before = app.hide_covers;
+            toggle(ui, &mut app.hide_covers, tr!("settings-hide-covers"));
+            if app.hide_covers != before {
+                app.covers_switched();
+            }
         });
         if crate::backdrop::supported() {
             divider(ui);

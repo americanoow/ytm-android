@@ -95,8 +95,14 @@ impl Track {
     }
 }
 
-/// Smallest thumbnail at least `min_px` wide (falls back to the largest).
+/// Smallest thumbnail at least `min_px` wide (falls back to the largest). `None` while covers
+/// are hidden, so every caller draws the tile it already keeps under a cover and fetches
+/// nothing.
 pub fn pick_thumb(thumbs: &[Thumb], min_px: u32) -> Option<&Thumb> {
+    if crate::covers::hidden() { None } else { best_thumb(thumbs, min_px) }
+}
+
+fn best_thumb(thumbs: &[Thumb], min_px: u32) -> Option<&Thumb> {
     thumbs.iter().filter(|t| t.width >= min_px).min_by_key(|t| t.width).or_else(|| thumbs.iter().max_by_key(|t| t.width))
 }
 
@@ -119,8 +125,10 @@ pub fn square_crop_px(w: u32, h: u32) -> Option<(u32, u32, u32)> {
     Some(((w - side) / 2, (h - side) / 2, side.max(1)))
 }
 
+/// The URL of the thumbnail [`pick_thumb`] picks, hidden covers' too: for what's saved or
+/// sent elsewhere. Anything that shows it in the app asks `covers::hidden` first.
 pub fn pick(thumbs: &[Thumb], min_px: u32) -> Option<&str> {
-    pick_thumb(thumbs, min_px).map(|t| t.url.as_str())
+    best_thumb(thumbs, min_px).map(|t| t.url.as_str())
 }
 
 /// A YouTube video thumbnail's largest size (1280×720), for one listed smaller. Not every
