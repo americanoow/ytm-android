@@ -11,6 +11,8 @@ use crate::preset::{LyricStyle, Preset, Weight};
 pub struct Prefs {
     pub order: Vec<(Provider, bool)>,
     pub target: String,
+    /// Used when the lyrics are already in `target`.
+    pub fallback_target: Option<String>,
     pub global_offset: f32,
     pub word_trim: f32,
     pub line_trim: f32,
@@ -69,6 +71,7 @@ impl Prefs {
         Self {
             order,
             target: saved_target(&get),
+            fallback_target: get("lyric_fallback_lang").filter(|l| !l.is_empty()),
             global_offset: num("lyric_offset"),
             word_trim: num("lyric_trim_word"),
             line_trim: num("lyric_trim_line"),
@@ -88,11 +91,24 @@ impl Prefs {
         }
     }
 
+    /// Translation language for lyrics in `language`: uses `fallback_target` when the source
+    /// identifies the same base language as `target`, otherwise `target`.
+    pub fn target_for(&self, language: Option<&str>) -> &str {
+        if let (Some(fallback), Some(tag)) = (self.fallback_target.as_deref(), language)
+            && base_language(tag).eq_ignore_ascii_case(base_language(&self.target))
+            && !base_language(fallback).eq_ignore_ascii_case(base_language(&self.target))
+        {
+            return fallback;
+        }
+        &self.target
+    }
+
     pub fn save(&self, storage: &mut dyn eframe::Storage) {
         let order: Vec<String> = self.order.iter().map(|(p, on)| if *on { p.key().to_owned() } else { format!("d_{}", p.key()) }).collect();
         storage.set_string("lyric_providers", order.join(","));
         storage.set_string("lyric_lang", self.target.clone());
         storage.set_string("lyric_lang_own", "1".to_owned());
+        storage.set_string("lyric_fallback_lang", self.fallback_target.clone().unwrap_or_default());
         storage.set_string("lyric_offset", format!("{:.1}", self.global_offset));
         storage.set_string("lyric_trim_word", format!("{:.1}", self.word_trim));
         storage.set_string("lyric_trim_line", format!("{:.1}", self.line_trim));
@@ -215,6 +231,13 @@ impl Clock {
     }
 }
 
+/// A language tag's language, without its country or script.
+fn base_language(tag: &str) -> &str {
+    let base = tag.trim().split(['-', '_']).next().unwrap_or_default();
+    // YouTube uses the older code for Hebrew.
+    if base.eq_ignore_ascii_case("iw") { "he" } else { base }
+}
+
 /// A song's timing for Musixmatch lyrics, set when they were a source, kept for the
 /// lyrics its download saved.
 fn saved_offset_key(k: String) -> String {
@@ -227,6 +250,84 @@ fn saved_offset_key(k: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settings as eframe keeps them: strings by key.
+    #[derive(Default)]
+    struct Strings(HashMap<String, String>);
+
+    impl eframe::Storage for Strings {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    #[test]
+    fn fallback_target_switches_only_when_lyrics_match_primary_and_survives_restart() {
+        let mut p = Prefs::load(&|_| None);
+        assert_eq!(p.fallback_target, None);
+        p.target = "tr".into();
+        assert_eq!(p.target_for(Some("tr")), "tr");
+
+        p.fallback_target = Some("en".into());
+        assert_eq!(p.target_for(Some("tr")), "en");
+        assert_eq!(p.target_for(Some("TR-TR")), "en");
+        assert_eq!(p.target_for(Some("en")), "tr");
+        assert_eq!(p.target_for(Some("ja")), "tr");
+        assert_eq!(p.target_for(None), "tr");
+
+        let mut storage = Strings::default();
+        p.save(&mut storage);
+        let back = Prefs::load(&|k| storage.0.get(k).cloned());
+        assert_eq!(back.fallback_target.as_deref(), Some("en"));
+        assert_eq!(back.target_for(Some("tr")), "en");
+
+        // Same base language between primary and fallback keeps the primary target.
+        p.target = "en".into();
+        p.fallback_target = Some("en-US".into());
+        assert_eq!(p.target_for(Some("en-GB")), "en");
+
+        // Older YouTube code for Hebrew matches `he`.
+        p.target = "he".into();
+        p.fallback_target = Some("en".into());
+        assert_eq!(p.target_for(Some("iw-IL")), "en");
+
+        // Clearing fallback saves and restores as None.
+        p.fallback_target = None;
+        p.save(&mut storage);
+        let cleared = Prefs::load(&|k| storage.0.get(k).cloned());
+        assert_eq!(cleared.fallback_target, None);
+    }
+
+    /// The same picks and offsets save as the same text, however they were put in, and
+    /// load back as they were.
+    #[test]
+    fn unchanged_picks_and_offsets_save_the_same() {
+        let saved = |order: &[&str]| {
+            let mut p = Prefs::load(&|_| None);
+            for (i, id) in order.iter().enumerate() {
+                p.pins.insert((*id).to_owned(), Provider::ALL[i % Provider::ALL.len()]);
+                p.song_offsets.insert(format!("{id}|x"), i as f32);
+            }
+            let mut s = Strings::default();
+            p.save(&mut s);
+            s
+        };
+        let ids = ["d", "a", "c", "b", "f", "e", "h", "g"];
+        let a = saved(&ids);
+        let b = saved(&ids);
+        assert_eq!(a.0["lyric_pins"], b.0["lyric_pins"]);
+        assert_eq!(a.0["lyric_song_offsets"], b.0["lyric_song_offsets"]);
+        let back = Prefs::load(&|k| a.0.get(k).cloned());
+        assert_eq!(back.pins.len(), ids.len());
+        assert_eq!(back.song_offsets.len(), ids.len());
+    }
 
     /// The lyrics look follows the theme until another theme's is picked, and one that's
     /// no longer there is the theme's again.

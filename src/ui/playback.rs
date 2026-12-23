@@ -44,7 +44,7 @@ impl App {
         }
         let Some(l) = self.lyric_choice() else { return };
         let Some((id, _)) = &self.lyrics else { return };
-        let target = self.lyric_prefs.target.clone();
+        let target = self.lyric_prefs.target_for(l.language.as_deref()).to_owned();
         let want = (id.clone(), l.provider.key().to_owned(), target.clone());
         if self.extras_asked.as_ref() == Some(&want) {
             return;
