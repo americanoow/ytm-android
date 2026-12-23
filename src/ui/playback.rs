@@ -876,6 +876,9 @@ impl App {
     /// Settings › Song info: what's on screen is asked for again in the new language.
     pub(super) fn set_locale(&mut self) {
         self.backend.set_locale(self.locale);
+        self.charts_country = None;
+        // Asked for again on the next visit.
+        self.explore = None;
         self.search = None;
         self.scoped.clear();
         self.mood = None;
