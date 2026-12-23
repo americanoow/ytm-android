@@ -17,6 +17,7 @@ status-playlist-sort-failed = Couldn't sort the playlist
 status-playlist-move-failed = YouTube Music didn't take that move
 status-library-saved = Saved to library
 status-library-removed = Removed from library
+status-artist-hidden = { $name } is hidden. Bring them back in Settings › Content & ratings.
 status-unsubscribed = Unsubscribed
 status-subscribe-failed = Couldn't subscribe
 status-unsubscribe-failed = Couldn't unsubscribe

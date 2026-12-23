@@ -309,6 +309,14 @@ impl App {
             #[cfg(target_os = "android")]
             Action::Share(target) => crate::android::call_with_strings("share", &[&share_url(&target)]),
             #[cfg(not(target_os = "android"))]
+            // A hidden song staged to follow gapless is dropped (`sync_staged`).
+            Action::Hide(t, hide) => self.change_hidden(|h| h.set_song(&t, hide)),
+            Action::HideArtist { ids, name, hide } => {
+                self.change_hidden(|h| h.set_artist(&ids, &name, hide));
+                if hide {
+                    self.toast(crate::tr!("status-artist-hidden", name = name.as_str()));
+                }
+            }
             Action::Share(target) => {
                 self.share_pending = Some(share_url(&target));
                 self.toast(crate::tr!("status-link-copied"));
@@ -562,6 +570,12 @@ impl App {
     pub(super) fn link_start(&mut self, id: &str, length: Option<u32>) -> Option<Duration> {
         let (_, at) = self.link_start.take_if(|(linked, _)| linked == id)?;
         length.is_some_and(|d| at < Duration::from_secs(d.into())).then_some(at)
+    }
+
+    /// Hide or unhide songs and artists, in the lists' filter too.
+    pub(super) fn change_hidden(&mut self, change: impl FnOnce(&mut super::hidden::Hidden)) {
+        change(std::sync::Arc::make_mut(&mut self.hiding));
+        self.find.hiding = std::sync::Arc::clone(&self.hiding);
     }
 
     /// An album's or playlist's songs after the current one (`next`), in their order, or at

@@ -17,6 +17,7 @@ mod dev;
 mod dialogs;
 mod find;
 mod form;
+mod hidden;
 mod hotkeys;
 mod integrations;
 mod jam;
@@ -298,6 +299,10 @@ pub enum Action {
     Dislike(Track),
     RemoveLike(Track),
     RemoveDislike(String),
+    /// A song's Hide song (true) or Unhide song (false).
+    Hide(Track, bool),
+    /// Hide artist (true) or Unhide artist (false), by the ids known (`hidden::artist_ids`).
+    HideArtist { ids: Vec<String>, name: String, hide: bool },
     Share(Target),
     /// Keep a playlist at the top of the sidebar and Library › Playlists (true), or not.
     Pin(String, bool),
@@ -1034,6 +1039,9 @@ pub struct App {
     actions: Vec<Action>,
     dialog: Option<Dialog>,
     download_confirmations: dialogs::DownloadConfirmations,
+    /// Songs and artists hidden from their menus: the queue skips their songs. Shared with
+    /// the menus (`widgets::song_hidden`, `widgets::artist_hidden`).
+    pub hiding: Arc<hidden::Hidden>,
     share_pending: Option<String>,
     smoke: Option<String>,
     /// The one part of egui's memory that's saved (see `save`).
@@ -1491,6 +1499,7 @@ impl App {
             actions: Vec::new(),
             dialog: None,
             download_confirmations: Default::default(),
+            hiding: Arc::new(hidden::Hidden::load(get("hidden_tracks"), get("hidden_song_titles"), get("hidden_artists"))),
             share_pending: None,
             smoke: None,
             zoom: 1.0,
@@ -1498,6 +1507,7 @@ impl App {
         };
         app.queue.hide_explicit = hide_explicit;
         app.find.hide_explicit = hide_explicit;
+        app.find.hiding = Arc::clone(&app.hiding);
         app.find.sorts = get("list_sorts").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
         app.request_liked(false);
         app.load_kept_downloaded();
@@ -2369,6 +2379,8 @@ impl eframe::App for App {
             // The whole screen, which on a desktop is `screen`.
             shell::background(self, ui, ctx.viewport_rect(), now);
         }
+        // Song menus everywhere (now playing's too) offer Hide or Unhide by it.
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("hidden-tracks"), Arc::clone(&self.hiding)));
         if !self.fullscreen && !covered {
             // The top of the window, down to the search box's row: what's on it comes after.
             titlebar::drag_area(ui, egui::Rect::from_min_size(screen.min, egui::vec2(screen.width(), titlebar::HEIGHT)), "main");
@@ -2732,6 +2744,10 @@ impl eframe::App for App {
         let start = START_PAGES.iter().find(|(.., p)| *p == self.start_page).map_or("home", |(k, ..)| k);
         storage.set_string("start_page", start.to_owned());
         storage.set_string("sidebar_collapsed", b(self.sidebar_collapsed));
+        let [songs, titles, artists] = self.hiding.saved();
+        storage.set_string("hidden_tracks", songs);
+        storage.set_string("hidden_song_titles", titles);
+        storage.set_string("hidden_artists", artists);
         // Pretend versions (dev hook) mustn't decide the real "what's new".
         if std::env::var_os("YTM_UPDATE_AS").is_none() {
             storage.set_string("last_version", crate::update::current_version());
@@ -2956,6 +2972,9 @@ struct Session {
     /// Shuffled: the songs Smart shuffle mixed in, which shuffle going off takes out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mixed: Vec<String>,
+    /// Started from a hidden artist's own page or album (`Queue::hidden_asked`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hidden_asked: bool,
 }
 
 /// When the sleep timer pauses: at a moment (the audio thread pauses then, see
