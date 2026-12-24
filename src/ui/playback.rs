@@ -759,7 +759,7 @@ impl App {
         // The song playing may have changed since the last frame.
         self.sync_song_sound();
         let speed = Arc::<crate::audio::tempo::Speed>::default();
-        self.staged_tempo(&track.id, None).put_in(&speed);
+        self.staged_tempo(&track, video.as_ref()).put_in(&speed);
         let song_of = self.song_of(&track);
         let generation = self.alloc_generation();
         let fallback_duration_ms = track.duration.map_or(0, |d| d as u64 * 1000);
@@ -790,7 +790,7 @@ impl App {
             && staged.repeat_one == repeat_one
             && expected.is_some_and(|t| t.id == staged.track.id && self.wants_song_version(t) == staged.want_song);
         if matches {
-            self.staged_tempo(&staged.track.id, staged.song.as_ref().map(|s| s.id.as_str())).put_in(&staged.speed);
+            self.staged_tempo(&staged.track, staged.song.as_ref()).put_in(&staged.speed);
         } else {
             self.clear_staged();
         }

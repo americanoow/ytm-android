@@ -4709,8 +4709,19 @@ fn settings_tempo(app: &mut App, ui: &mut Ui) {
             use crate::audio::tempo::{MAX_SPEED, MIN_SPEED};
             divider(ui);
             setting_row_wide(ui, tr!("settings-speed"), None, SLIDER_W, |ui| {
-                step_slider(ui, &mut app.speed, (MIN_SPEED, MAX_SPEED, 0.05), Some(1.0), times, tr!("settings-speed"));
+                // An episode plays at the podcast speed, in the row below: this one stays the songs'.
+                let aside = if crate::ytm::podcasts() { app.song_sound.songs_speed_aside() } else { None };
+                step_slider(ui, aside.unwrap_or(&mut app.speed), (MIN_SPEED, MAX_SPEED, 0.05), Some(1.0), times, tr!("settings-speed"));
             });
+            if crate::ytm::podcasts() {
+                divider(ui);
+                setting_row_wide(ui, tr!("settings-podcast-speed"), Some(tr!("settings-podcast-speed-desc")), SLIDER_W, |ui| {
+                    let mut speed = app.podcast_speed();
+                    if step_slider(ui, &mut speed, (MIN_SPEED, MAX_SPEED, 0.05), Some(1.0), times, tr!("settings-podcast-speed")).changed() {
+                        app.set_podcast_speed(speed);
+                    }
+                });
+            }
             divider(ui);
             setting_row(ui, tr!("settings-keep-pitch"), Some(tr!("settings-keep-pitch-desc")), |ui| {
                 toggle(ui, &mut app.keep_pitch, tr!("settings-keep-pitch"));

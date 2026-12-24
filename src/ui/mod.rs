@@ -1130,7 +1130,7 @@ impl App {
         };
         let hotkeys = hotkeys::State::new(backend.data_dir());
         let mut app = Self {
-            song_sound: song_sound::SongSound::load(backend.data_dir()),
+            song_sound: song_sound::SongSound::load(backend.data_dir(), get("podcast_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(1.0).clamp(crate::audio::tempo::MIN_SPEED, crate::audio::tempo::MAX_SPEED)),
             backend,
             audio,
             ch,
@@ -2732,6 +2732,7 @@ impl eframe::App for App {
         storage.set_string("mono", b(self.stereo.mono));
         storage.set_string("balance", self.stereo.balance.to_string());
         storage.set_string("tempo", b(self.tempo_on));
+        storage.set_string("podcast_speed", self.podcast_speed().to_string());
         storage.set_string("keep_pitch", b(usual.tempo.keep_pitch));
         storage.set_string("reverb_room", usual.tempo.room.key().to_owned());
         storage.set_string("show_roman", b(self.show_roman));
