@@ -1400,7 +1400,7 @@ fn pill_row(app: &mut App, ui: &mut Ui, rect: Rect, reveal: f32, toast: Option<S
         ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::line(pts.collect(), egui::epaint::PathStroke::new(2.0, app.accent_color()))));
     }
     let art = Rect::from_center_size(c, Vec2::splat(32.0));
-    match track {
+    match &track {
         Some(t) => widgets::paint_song_cover(ui, art, t, 16.0),
         None => {
             ui.painter().rect_filled(art, 16.0, theme::glass_panel(0.08));

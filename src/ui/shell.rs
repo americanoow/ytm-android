@@ -737,7 +737,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 // Under the nav's icons, which centre on their row on a labelled rail.
                 let img_x = if item.rail_labels && t > 0.5 { rect.shrink2(vec2(item.side_margin, 0.0)).center().x } else { rect.left() + icon_x };
                 let img = Rect::from_center_size(pos2(img_x, rect.center().y), Vec2::splat(36.0));
-                paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
+                match &c.target {
+                    Target::Album(id) | Target::Playlist(id) => widgets::paint_list_cover(ui, img, &c.thumbs, id, theme::thumb_radius(), 1.0),
+                    _ => paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0),
+                }
                 if let Target::Album(id) | Target::Playlist(id) = &c.target {
                     widgets::download_veil(ui, img, theme::thumb_radius(), id);
                 }
