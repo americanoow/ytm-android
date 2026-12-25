@@ -1101,6 +1101,7 @@ impl Output {
     /// Lets go of the device or speaker. A handshake still going is forgotten: its session
     /// is dropped when it comes.
     fn close(&mut self) {
+        effects_session(false);
         self.sink = None;
         self.remote = None;
         self.connecting = None;
@@ -1176,6 +1177,7 @@ impl Output {
             }
         };
         // The sound card that played meanwhile gives the mixer back.
+        effects_session(false);
         self.sink = None;
         // Failing from here, the sound card stands in, and isn't left to try them again
         // (and fail again) at once: `open` would otherwise connect anew.
@@ -1288,6 +1290,7 @@ impl Output {
         log::info!("audio: output device {:?} at {} Hz, {} channels, {}", id, rate, config.channel_count(), config.sample_format());
         self.sink = Some(sink);
         self.device = id;
+        effects_session(true);
         true
     }
 
@@ -1307,6 +1310,35 @@ impl Output {
         want.is_some() && want != self.device
     }
 }
+
+/// Tells the system's equalizers (Wavelet and the like) that our output stream has an audio
+/// session to attach their effects to, or that it's gone. Android's; nothing elsewhere.
+#[cfg(target_os = "android")]
+fn effects_session(open: bool) {
+    // The one announced, 0 for none: a stream replacing another closes the old one's first.
+    static ANNOUNCED: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    if open {
+        let Some(id) = rodio::cpal::output_session_id() else {
+            log::warn!("audio: the output stream has no audio session: system equalizers can't attach to it");
+            return;
+        };
+        let before = ANNOUNCED.swap(id, Ordering::Relaxed);
+        if before > 0 && before != id {
+            crate::android::audio_session(before, false);
+        }
+        log::info!("audio: audio session {id} open for equalizers");
+        crate::android::audio_session(id, true);
+    } else {
+        let id = ANNOUNCED.swap(0, Ordering::Relaxed);
+        if id > 0 {
+            log::info!("audio: audio session {id} closed");
+            crate::android::audio_session(id, false);
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn effects_session(_: bool) {}
 
 /// Quieter than this (about -60 dBFS) is silence, for `silent_tail`.
 const SILENT_LEVEL: f32 = 0.001;

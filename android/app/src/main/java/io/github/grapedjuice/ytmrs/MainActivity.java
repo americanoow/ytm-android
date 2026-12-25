@@ -22,6 +22,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.media.audiofx.AudioEffect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
@@ -369,6 +370,20 @@ public class MainActivity extends NativeActivity {
     /** The heart of the song playing, for the notification (src/android/mod.rs). */
     public void mediaLiked(boolean available, boolean liked, String label) {
         runOnUiThread(() -> PlaybackService.liked(available, liked, label));
+    }
+
+    /**
+     * Tells the system's equalizers (Wavelet and the like) that the player has an audio
+     * session they can attach their effects to, or that it's gone (src/android/mod.rs).
+     */
+    public void audioEffects(int session, boolean open) {
+        Intent intent = new Intent(open ? AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION : AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
+        intent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, session);
+        intent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, getPackageName());
+        if (open) {
+            intent.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC);
+        }
+        sendBroadcast(intent);
     }
 
     public void mediaState(int state, long positionMs) {

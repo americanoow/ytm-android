@@ -295,6 +295,15 @@ pub fn take_like() -> bool {
     LIKE_REQUEST.swap(false, Ordering::Relaxed)
 }
 
+/// Tells the system's equalizers (Wavelet and the like) that `session`, the audio session
+/// of our output stream, is there to put their effects on, or is gone.
+pub fn audio_session(session: i32, open: bool) {
+    with_activity(|env, activity| {
+        env.call_method(activity, "audioEffects", "(IZ)V", &[JValue::Int(session), JValue::Bool(open.into())])?;
+        Ok(())
+    });
+}
+
 /// The notification's heart: `None` while there's nothing to like (no song, or not signed
 /// in), else whether the song is liked. `label` names the button.
 pub fn media_liked(liked: Option<bool>, label: &str) {
