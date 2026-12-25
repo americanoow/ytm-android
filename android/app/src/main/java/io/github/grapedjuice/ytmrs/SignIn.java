@@ -5,13 +5,16 @@ import android.app.Dialog;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.util.Log;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ProgressBar;
 
 /**
  * Signs in, to Google or to Spotify, on the service's own page in a web view. The answer
@@ -25,6 +28,9 @@ final class SignIn {
     // login.rs's answers.
     private static final int CANCELED = 0, COOKIES = 1;
 
+    /** Google's or Spotify's page, the last opened. */
+    private static Dialog cookiePage;
+
     private SignIn() {}
 
     static native void nativeSignIn(int kind, String value);
@@ -35,6 +41,10 @@ final class SignIn {
      * browser.
      */
     static void google(Activity activity) {
+        // Tapped again before it showed.
+        if (cookiePage != null && cookiePage.isShowing()) {
+            return;
+        }
         CookieManager jar = CookieManager.getInstance();
         jar.setAcceptCookie(true);
         WebView view = new WebView(activity);
@@ -64,15 +74,18 @@ final class SignIn {
             return WindowInsets.CONSUMED;
         });
         room.addView(view);
+        room.addView(loading(view), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dialog.setContentView(room);
         dialog.setOnDismissListener(d -> {
             if (!signedIn[0]) {
                 nativeSignIn(CANCELED, "");
             }
+            cookiePage = null;
             // The app keeps the session itself; the view needn't.
             jar.removeAllCookies(null);
             view.destroy();
         });
+        cookiePage = dialog;
         dialog.show();
         dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         view.loadUrl(ADDRESS);
@@ -83,6 +96,10 @@ final class SignIn {
 
     /** Spotify's sign-in page, until it has given the web view its session cookie. */
     static void spotify(Activity activity) {
+        // Tapped again before it showed.
+        if (cookiePage != null && cookiePage.isShowing()) {
+            return;
+        }
         CookieManager jar = CookieManager.getInstance();
         jar.setAcceptCookie(true);
         WebView view = new WebView(activity);
@@ -126,15 +143,18 @@ final class SignIn {
             return WindowInsets.CONSUMED;
         });
         room.addView(view);
+        room.addView(loading(view), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dialog.setContentView(room);
         dialog.setOnDismissListener(d -> {
             if (!signedIn[0]) {
                 nativeSignIn(CANCELED, "");
             }
+            cookiePage = null;
             // The app keeps the session itself; the view needn't.
             jar.removeAllCookies(null);
             view.destroy();
         });
+        cookiePage = dialog;
         dialog.show();
         dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         view.loadUrl(SPOTIFY);
@@ -171,6 +191,7 @@ final class SignIn {
             return WindowInsets.CONSUMED;
         });
         room.addView(view);
+        room.addView(loading(view), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dialog.setContentView(room);
         lastfmClosedByApp = false;
         dialog.setOnDismissListener(d -> {
@@ -195,6 +216,20 @@ final class SignIn {
             lastfmClosedByApp = true;
             dialog.dismiss();
         }
+    }
+
+    /** A line over `view` for as long as its page loads, as an empty one looks stuck. */
+    private static ProgressBar loading(WebView view) {
+        ProgressBar bar = new ProgressBar(view.getContext(), null, android.R.attr.progressBarStyleHorizontal);
+        bar.setProgress(5);
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView page, int progress) {
+                bar.setProgress(Math.max(progress, 5));
+                bar.setVisibility(progress < 100 ? View.VISIBLE : View.GONE);
+            }
+        });
+        return bar;
     }
 
     private static boolean within(String host, String domain) {
