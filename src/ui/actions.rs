@@ -308,7 +308,6 @@ impl App {
             // A phone shares through the system's sheet, which also copies.
             #[cfg(target_os = "android")]
             Action::Share(target) => crate::android::call_with_strings("share", &[&share_url(&target)]),
-            #[cfg(not(target_os = "android"))]
             // A hidden song staged to follow gapless is dropped (`sync_staged`).
             Action::Hide(t, hide) => self.change_hidden(|h| h.set_song(&t, hide)),
             Action::HideArtist { ids, name, hide } => {
@@ -317,6 +316,7 @@ impl App {
                     self.toast(crate::tr!("status-artist-hidden", name = name.as_str()));
                 }
             }
+            #[cfg(not(target_os = "android"))]
             Action::Share(target) => {
                 self.share_pending = Some(share_url(&target));
                 self.toast(crate::tr!("status-link-copied"));
