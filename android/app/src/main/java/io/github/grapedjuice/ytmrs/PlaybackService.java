@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -156,10 +157,13 @@ public class PlaybackService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
         session = new MediaSession(this, TAG);
         session.setSessionActivity(player());
+        // The system remembers it after the app is gone: a play button pressed then reaches
+        // MediaButtonReceiver, which starts the music.
+        session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 0, new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(new ComponentName(this, MediaButtonReceiver.class)), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         session.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
-                nativeMedia(PLAY, 0);
+                control(PLAY);
             }
 
             @Override
@@ -209,6 +213,20 @@ public class PlaybackService extends Service {
         starting = false;
     }
 
+    /**
+     * A button of the notification, the media panel or the lock screen. The audio is the
+     * activity's: if the app was closed and left only this card behind, there is no one to
+     * tell, so play starts the app (to the back) and it plays what it left off on.
+     */
+    private void control(int button) {
+        if ((button == PLAY || button == TOGGLE) && MainActivity.running == null) {
+            Log.i(TAG, "play with the app closed: starting it");
+            AutoPlay.play(this);
+            return;
+        }
+        nativeMedia(button, 0);
+    }
+
     private void focusChanged(int change) {
         if (change == AudioManager.AUDIOFOCUS_GAIN) {
             if (interrupted) {
@@ -230,7 +248,7 @@ public class PlaybackService extends Service {
         startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         int button = intent == null ? -1 : intent.getIntExtra("button", -1);
         if (button >= 0) {
-            nativeMedia(button, 0);
+            control(button);
         }
         show();
         return START_NOT_STICKY;

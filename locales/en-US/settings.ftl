@@ -54,6 +54,8 @@ settings-switching = Switching…
 
 settings-autoplay = Autoplay
 settings-autoplay-desc = Keep playing similar songs when the queue ends.
+settings-bluetooth-autoplay = Play when Bluetooth connects
+settings-bluetooth-autoplay-desc = Start the music when a car, speakers or headphones connect, or when you press play on them with the app closed. Needs permission to see Bluetooth devices.
 settings-smart-shuffle = Smart shuffle
 settings-smart-shuffle-desc = While shuffling, songs like the one playing are mixed in, one after every three. They go again when shuffle is switched off.
 settings-gapless-playback = Gapless playback

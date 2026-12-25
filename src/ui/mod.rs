@@ -2119,6 +2119,16 @@ impl eframe::App for App {
             self.np_tab = NpTab::Art;
             self.settings_open = false;
         }
+        // A Bluetooth sound device connected, or a play button pressed with the app closed: the
+        // song the app left off on plays, as the play button does.
+        #[cfg(target_os = "android")]
+        if self.current().is_some() && !self.jam.guest() && crate::android::take_autoplay() {
+            if self.resume_at.is_some() {
+                self.toggle();
+            } else {
+                self.audio.send(crate::audio::AudioCmd::Resume);
+            }
+        }
         // Full screen is now playing's: whatever closes it (L, a link to a page, the queue
         // emptied under it) leaves full screen too, or the window would stay full screen
         // with nothing in it (#239).

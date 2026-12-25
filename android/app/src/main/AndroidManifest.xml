@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Bluetooth sound devices connecting, to start the music (Settings › Playback). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Recognize song listens to music playing nearby. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Installing updates fetched from GitHub releases (UpdateReceiver.java). -->
@@ -45,7 +48,27 @@
                 <data android:scheme="http" />
                 <data android:host="music.youtube.com" />
             </intent-filter>
+            <!-- The phone's own "play music" buttons (MediaStore.INTENT_ACTION_MUSIC_PLAYER):
+                 without an app that answers it, Samsung's media panel says no app can. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_MUSIC" />
+            </intent-filter>
         </activity>
+
+        <!-- A Bluetooth device connecting, and a play button pressed with the app closed
+             (src/android AutoPlay.java). -->
+        <receiver android:name=".BluetoothReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".MediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- The home screen's entry, one per icon in Settings › App icon (src/appicon.rs);
              MainActivity.setAppIcon leaves one enabled. -->
