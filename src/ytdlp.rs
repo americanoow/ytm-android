@@ -453,6 +453,8 @@ fn warnings(stderr: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
     use super::*;
 
     #[cfg(unix)]

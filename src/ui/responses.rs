@@ -32,7 +32,6 @@ impl App {
         }
         while let Ok(ev) = self.ch.audio_rx.try_recv() {
             match ev {
-                AudioEvent::Started { generation } => self.queue.confirm_playback(generation),
                 AudioEvent::Finished { generation } if generation == self.generation && self.jam.guest() => self.listening.end(crate::history::End::Done),
                 AudioEvent::Finished { generation } if generation == self.generation && self.sleep == Some(Sleep::SongEnd) => {
                     self.left_at_end();
@@ -244,7 +243,7 @@ impl App {
                     && max_height == self.video_quality
                 {
                     let none = stream.is_none();
-                    *player = stream.map(|s| crate::video::Player::start(s, self.backend.http(), self.audio.status.clone(), self.backend.video_refresher(video_id, max_height), self.backend.visionos_hls_flag()));
+                    *player = stream.map(|s| crate::video::Player::start(s, self.audio.status.clone(), self.backend.video_refresher(video_id, max_height), self.backend.visionos_hls_flag()));
                     if none {
                         // Not the picture from before a change of quality, frozen.
                         self.video_frame = None;

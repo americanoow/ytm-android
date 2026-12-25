@@ -119,6 +119,66 @@ pub struct AudioStatus {
     fade_in_ms: AtomicU32,
     /// The length its stream gave, 0 when it gave none (`duration_ms` then keeps the UI's).
     stream_ms: AtomicU64,
+    /// f32 bits
+    volume: AtomicU32,
+    /// The app's own volume, kept aside while an AirPlay speaker's is on the slider: its
+    /// f32 bits with bit 32 set, 0 when there's none (see `kept`).
+    kept_volume: AtomicU64,
+    /// The `Normalize` level songs are brought to.
+    normalize: AtomicU8,
+    /// The limiter's on, for songs normalization turns up.
+    limit: Arc<AtomicBool>,
+    /// What normalization does to the playing song, in dB (f32 bits); NaN when it does
+    /// nothing (off, or YouTube gave no loudness for it).
+    norm_db: AtomicU32,
+    /// Current normalization gain being applied by the active `Meter` (f32 bits; 0 = unset),
+    /// so a gapless next track glides smoothly from the previous song's gain instead of stepping.
+    active_norm: AtomicU32,
+    /// The volume slider follows loudness (cubic) rather than amplitude.
+    log_volume: AtomicBool,
+    /// Smoothed output loudness 0..1 (f32 bits), for audio-reactive visuals.
+    level: AtomicU32,
+    /// The visualizer's bars (see `spectrum`), measured only while it's on.
+    spectrum: spectrum::Bars,
+    spectrum_on: AtomicBool,
+    /// How far the output device runs behind the decoder (its buffer), in ms.
+    latency_ms: AtomicU32,
+    /// Cast runs a burst ahead, so the published position already allows for its buffer.
+    cast_clock: AtomicBool,
+    /// How the network speakers picked are doing, for "Play on" to show.
+    remote: std::sync::Mutex<RemoteState>,
+    /// Crossfade length in ms; 0 = off.
+    crossfade_ms: AtomicU32,
+    /// The sleep timer waits for the song's end: nothing runs into the next song (no
+    /// crossfade's `Ending`), so it plays out and ends with `Finished`. Anything that would
+    /// start the next song early has to check this.
+    pub stop_at_end: AtomicBool,
+    /// Chain consecutive songs sample-accurately without a gap (Settings â€º Playback).
+    gapless: AtomicBool,
+    /// Paused, or on the way there: songs fade to silence, and back up when it's cleared
+    /// (see `Meter`).
+    hushed: AtomicBool,
+    /// How far that fade has turned the playing song down, 0..1 (f32 bits), for a decoder
+    /// put in meanwhile (a seek's) to carry on from.
+    faded: AtomicU32,
+    /// Counts the players pausing outright: a song coming back from that fades in from
+    /// silence, whatever its fade had got to (a pause cut short by a stalled download, or
+    /// by headphones unplugged).
+    silenced: AtomicU32,
+    /// Pausing and playing again are instant, with no fade (Settings â€º Sound).
+    instant_pause: AtomicBool,
+    /// A song ends where it goes silent for good (Settings â€º Playback).
+    skip_silence: AtomicBool,
+    /// The equalizer's settings, applied to everything on its way to the device.
+    eq: Arc<eq::EqParams>,
+    /// Crossfeed, mono and balance, after the equalizer.
+    stereo: Arc<stereo::StereoParams>,
+    /// The bass boost, then the reverb, between the equalizer and those.
+    bass: Arc<bass::BassParams>,
+    reverb: Arc<reverb::ReverbParams>,
+    /// The speed and pitch of the song the app is on. Another song comes with its own
+    /// (`AudioHandle::use_speed`); one still fading out keeps the one it had.
+    speed: std::sync::Mutex<Arc<tempo::Speed>>,
     /// Song time played on, in µs, over every song: grows only as a song plays through,
     /// never with a seek or while paused, for the listening history.
     listened_us: AtomicU64,
@@ -2614,14 +2674,6 @@ mod tests {
         assert_eq!(status.listened_since(2), Some(4_000_000));
         assert_eq!(status.listened_since(1), None);
         assert_eq!(status.listened_us(), 5_000_000);
-    }
-
-    #[test]
-    fn surround_outputs_open_as_stereo() {
-        assert_eq!(output_channels(1), 1);
-        assert_eq!(output_channels(2), 2);
-        assert_eq!(output_channels(6), 2);
-        assert_eq!(output_channels(8), 2);
     }
 
     #[test]

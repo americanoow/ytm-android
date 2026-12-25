@@ -585,9 +585,9 @@ fn build_for(n: u32, via: Option<url::Url>, family: Option<Arc<OneFamily>>) -> r
             let mut p = plain.clone();
             let _ = p.set_username(&format!("ytm-rs-{n}"));
             let _ = p.set_password(Some("x"));
-            reqwest::Proxy::all(p.as_str()).map_or_else(|_| apply(reqwest::Client::builder()), |p| reqwest::Client::builder().proxy(p))
+            reqwest::Proxy::all(p.as_str()).map_or_else(|_| apply(Some(plain)), |p| reqwest::Client::builder().proxy(p))
         }
-        _ => apply(reqwest::Client::builder()),
+        (_, via) => apply(via),
     };
     let b = match family {
         Some(family) => b.dns_resolver(Arc::new(Lookup(family))),
@@ -637,7 +637,12 @@ pub async fn new_circuit(available: impl AsyncFn(&reqwest::Client) -> bool) -> b
 }
 
 fn apply_with(b: reqwest::ClientBuilder, s: &Setting) -> reqwest::ClientBuilder {
-    match (s, s.resolve()) {
+    apply_via(b, s, s.resolve())
+}
+
+/// `apply_with`, once `s` is resolved: to `via`.
+fn apply_via(b: reqwest::ClientBuilder, s: &Setting, via: Option<url::Url>) -> reqwest::ClientBuilder {
+    match (s, via) {
         // Outside Windows that's the environment, which reqwest reads by itself (NO_PROXY too).
         (Setting::System, _) if cfg!(not(windows)) => b,
         (_, Some(p)) => match reqwest::Proxy::all(p.as_str()) {

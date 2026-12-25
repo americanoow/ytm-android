@@ -150,6 +150,18 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
+/// Deletes what writes that never finished left in `dir`: its `.tmp` files over an hour old,
+/// so one under way is left alone.
+pub fn remove_unfinished(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let old = e.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|m| m.modified().ok()).and_then(|m| m.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(3600));
+        if old && e.file_name().to_string_lossy().ends_with(".tmp") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Write `bytes` to `path` whole: beside it first, then moved in, so a crash leaves no half
 /// a file. The spare is named for this write alone, since two tasks can write one file at once.
 /// If the write or the move fails, the spare goes.

@@ -2814,7 +2814,7 @@ impl Backend {
     }
 
     /// Resolves the video's stream afresh, for a request that got a 403, and hands back the
-    /// client it did so with. On this runtime:
+    /// client to fetch it with. On this runtime:
     /// the video's own only runs while its thread waits on it, and a connection of the
     /// app's made there would stall for everything else sharing it.
     pub fn video_refresher(&self, video_id: String, max_height: u32) -> crate::video::Refresh {
@@ -2824,9 +2824,8 @@ impl Backend {
             rt.spawn(async move {
                 // First: it may switch the proxy's exit, and the client with it.
                 let visitor = api.visitor_data(false).await?;
-                let http = crate::proxy::http();
-                let stream = innertube::video_stream(&http, &id, &visitor, max_height.into()).await?;
-                Ok((http, stream))
+                let stream = innertube::video_stream(&crate::proxy::http(), &id, &visitor, max_height.into()).await?;
+                Ok((crate::proxy::http_alone(), stream))
             })
         })
     }
@@ -3912,6 +3911,21 @@ fn unreachable(e: &anyhow::Error) -> bool {
     !proxy_said_no && e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(reqwest::Error::is_connect))
 }
 
+/// `task`'s answer, unless `cancel` says meanwhile that what it's for is moot (the song
+/// was skipped): then it's dropped, and whatever it was asking stops with it.
+async fn unless<T>(cancel: ytdlp::Cancel<'_>, task: impl Future<Output = T>) -> Option<T> {
+    tokio::pin!(task);
+    loop {
+        if cancel() {
+            return None;
+        }
+        tokio::select! {
+            out = &mut task => return Some(out),
+            () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+        }
+    }
+}
+
 pub fn art_url(t: &Track) -> Option<String> {
     model::pick(&t.thumbs, 120).map(|u| sized(u, 544))
 }
@@ -4602,122 +4616,6 @@ mod resolve_tests {
         assert_eq!(signed_in_retry_sources(Some(true), |s| s == WebMusic), [YtDlp]);
         assert_eq!(signed_in_retry_sources(Some(false), |s| s == YtDlp), [Tv]);
         assert!(signed_in_retry_sources(Some(true), |_| true).is_empty());
-    }
-
-    #[test]
-    fn a_video_goes_past_visionos_where_its_audio_does() {
-        assert!(video_elsewhere(&refused("UNPLAYABLE", "This video is not available")));
-        assert!(video_elsewhere(&refused("ERROR", "This video is unavailable")));
-        assert!(video_elsewhere(&refused("LOGIN_REQUIRED", "Sign in to confirm your age")));
-        assert!(video_elsewhere(&refused("UNPLAYABLE", "This video is only available to Music Premium members")));
-        assert!(video_elsewhere(&innertube::NoH264.into()));
-        // Passing failures: no player's answer.
-        assert!(!video_elsewhere(&anyhow::anyhow!("operation timed out")));
-        assert!(!video_elsewhere(&anyhow::anyhow!("couldn't get a YouTube visitor ID")));
-    }
-
-    #[test]
-    fn listed_videos_are_kept_for_who_asked_until_they_get_old() {
-        use std::time::{Duration, SystemTime};
-        let expiring = |at: u64| ytdlp::tests::video_at(&format!("https://example.invalid/videoplayback?expire={at}&itag=136"));
-        let unix = 1_797_700_000;
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(unix);
-        let l = ListedVideos::default();
-        let videos = expiring(unix + 6 * 3600);
-        assert_eq!(l.get("a", (1, 0), now), None);
-        l.add("a", (1, 0), videos.clone(), now);
-        assert_eq!(l.get("a", (1, 0), now), Some(videos.clone()));
-        assert_eq!(l.get("b", (1, 0), now), None);
-        // Another account or channel, another exit of the proxy's.
-        assert_eq!(l.get("a", (2, 0), now), None);
-        assert_eq!(l.get("a", (1, 1), now), None);
-        assert!(l.get("a", (1, 0), now + LISTED_KEPT - Duration::from_secs(1)).is_some());
-        assert_eq!(l.get("a", (1, 0), now + LISTED_KEPT), None);
-        assert_eq!(l.get("a", (1, 0), now - Duration::from_secs(1)), None);
-        // A URL about to expire, or that doesn't say when.
-        l.add("a", (1, 0), expiring(unix + LISTED_LEFT + 60), now);
-        assert!(l.get("a", (1, 0), now + Duration::from_secs(60)).is_some());
-        assert_eq!(l.get("a", (1, 0), now + Duration::from_secs(61)), None);
-        l.add("a", (1, 0), ytdlp::tests::video_at("https://example.invalid/videoplayback?itag=136"), now);
-        assert_eq!(l.get("a", (1, 0), now), None);
-        // That it listed none is remembered too.
-        l.add("a", (1, 0), vec![], now);
-        assert_eq!(l.get("a", (1, 0), now), Some(vec![]));
-        // Old ones go as others come.
-        l.add("b", (1, 0), videos, now + LISTED_KEPT);
-        assert_eq!(l.lists.lock().unwrap().len(), 1);
-        l.forget("b");
-        assert!(l.lists.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn listed_videos_go_once_their_url_is_refused() {
-        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_797_700_000);
-        let url = |host: &str, of: &str| format!("https://{host}.googlevideo.com/videoplayback?expire=1797721600&mn=sn-a,sn-b&fvip=2&of={of}");
-        let l = ListedVideos::default();
-        let listed = || ["a", "b"].map(|id| l.get(id, (1, 0), now).is_some());
-        for refused in [url("rr4---sn-a", "a"), url("rr2---sn-b", "a")] {
-            for id in ["a", "b"] {
-                l.add(id, (1, 0), ytdlp::tests::video_at(&url("rr4---sn-a", id)), now);
-            }
-            // A newer run's, or visionOS's refusal.
-            l.forget_refused("a", &url("rr4---sn-a", "older"));
-            assert_eq!(listed(), [true, true]);
-            l.forget_refused("a", &refused);
-            assert_eq!(listed(), [false, true]);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_listed_video_that_wont_open_takes_one_more_run() {
-        // What came of it, and what was done for it.
-        async fn tried(listed: Option<&'static str>, opens: &str, cancelled: bool) -> (anyhow::Result<&'static str>, Vec<&'static str>) {
-            let done = std::sync::Mutex::new(Vec::new());
-            let run = async {
-                done.lock().unwrap().push("run");
-                Ok("new")
-            };
-            let open = async |v| {
-                done.lock().unwrap().push(v);
-                if v == opens { Ok(v) } else { Err(anyhow::anyhow!("403")) }
-            };
-            let got = listed_or_run(listed, run, open, &|| cancelled).await;
-            (got, done.into_inner().unwrap())
-        }
-        let (got, done) = tried(Some("old"), "old", false).await;
-        assert_eq!((got.unwrap(), done), ("old", vec!["old"]));
-        let (got, done) = tried(Some("old"), "new", false).await;
-        assert_eq!((got.unwrap(), done), ("new", vec!["old", "run", "new"]));
-        // Once only, and not for a run's own.
-        let (got, done) = tried(Some("old"), "", false).await;
-        assert!(got.is_err() && done == ["old", "run", "new"], "{done:?}");
-        let (got, done) = tried(None, "", false).await;
-        assert!(got.is_err() && done == ["run", "new"], "{done:?}");
-        // Nothing would show it any more.
-        let (got, done) = tried(Some("old"), "new", true).await;
-        assert!(got.is_err() && done == ["old"], "{done:?}");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_video_waits_for_its_audios_lookup_unless_its_moot() {
-        use std::time::Duration;
-        let l = ListedVideos::default();
-        assert!(l.looked("a", &|| false).await);
-        let (first, second) = (l.looking("a"), l.looking("a"));
-        // Another song's lookup isn't waited for, and one that's moot ends the wait.
-        assert!(l.looked("b", &|| false).await);
-        assert!(!l.looked("a", &|| true).await);
-        let start = tokio::time::Instant::now();
-        tokio::spawn(async move {
-            drop(first);
-            tokio::time::sleep(Duration::from_secs(8)).await;
-            drop(second);
-        });
-        assert!(l.looked("a", &|| false).await);
-        assert!(start.elapsed() >= Duration::from_secs(8) && start.elapsed() < Duration::from_secs(9));
-        // Those that are over don't pile up.
-        let _c = l.looking("c");
-        assert_eq!(l.looking.lock().unwrap().len(), 1);
     }
 
     #[test]

@@ -34,16 +34,6 @@ pub enum Period {
 
 impl Period {
     pub const ALL: [Self; 4] = [Self::Week, Self::Month, Self::Year, Self::All];
-
-    /// For file names.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Week => "7-days",
-            Self::Month => "30-days",
-            Self::Year => "year",
-            Self::All => "all-time",
-        }
-    }
 }
 
 /// Whose plays: the signed-in account's (or the signed-out ones'), or everyone's on this computer.
@@ -426,35 +416,11 @@ impl Stats {
         (ms > 0).then(|| (self.first_day + i as i64, ms))
     }
 
-    pub fn peak_hour(&self) -> Option<usize> {
-        let (h, &ms) = self.hours.iter().enumerate().max_by_key(|&(h, ms)| (*ms, std::cmp::Reverse(h)))?;
-        (ms > 0).then_some(h)
-    }
-
     /// The first hour of the busiest three in a row (around midnight too).
     pub fn peak_window(&self) -> Option<usize> {
         let sum = |h: usize| (0..3).map(|i| self.hours[(h + i) % 24]).sum::<u64>();
         let (h, ms) = (0..24).map(|h| (h, sum(h))).max_by_key(|&(h, ms)| (ms, std::cmp::Reverse(h)))?;
         (ms > 0).then_some(h)
-    }
-
-    /// The share of heard time started in these hours.
-    fn hours_share(&self, hours: impl Iterator<Item = usize>) -> f32 {
-        ratio(hours.map(|h| self.hours[h % 24]).sum(), self.total.heard_ms)
-    }
-
-    /// 10 PM – 4 AM.
-    pub fn late_share(&self) -> f32 {
-        self.hours_share(22..28)
-    }
-
-    /// 8 AM – 6 PM.
-    pub fn day_share(&self) -> f32 {
-        self.hours_share(8..18)
-    }
-
-    pub fn top_artist_share(&self) -> f32 {
-        self.top_artists.first().map_or(0.0, |a| ratio(a.tally.heard_ms, self.total.heard_ms))
     }
 
     pub fn heat_max(&self) -> u64 {
@@ -970,9 +936,8 @@ mod tests {
         assert!(s.is_empty());
         assert_eq!(s.days(), 30);
         assert_eq!((s.finish_rate(), s.skip_rate()), (0.0, 0.0));
-        assert_eq!((s.late_share(), s.day_share(), s.top_artist_share()), (0.0, 0.0, 0.0));
         assert_eq!((s.daily_average_ms(), s.heat_max()), (0, 0));
-        assert_eq!((s.peak_hour(), s.peak_window(), s.busiest_day()), (None, None, None));
+        assert_eq!((s.peak_window(), s.busiest_day()), (None, None));
         assert_eq!((s.longest, s.current), (Streak::default(), 0));
         assert_eq!(s.ribbon.len(), 30);
         assert!(s.top_songs.is_empty() && s.top_artists.is_empty() && s.sources.is_empty());
@@ -1065,11 +1030,8 @@ mod tests {
         // Too short to count, and still time heard.
         assert_eq!(s.heat[6][0], Cell { plays: 0, heard_ms: 30_000 });
         assert_eq!(s.heat_max(), 150_000);
-        assert_eq!(s.peak_hour(), Some(23));
         // 10 PM to 1 AM: across midnight.
         assert_eq!(s.peak_window(), Some(22));
-        assert!((s.late_share() - 180.0 / 220.0).abs() < 1e-6);
-        assert!((s.day_share() - 40.0 / 220.0).abs() < 1e-6);
         assert_eq!(s.active_days, 3);
         assert_eq!(s.busiest_day(), Some((monday, 150_000)));
     }
@@ -1135,7 +1097,6 @@ mod tests {
         let mut plays: Vec<Play> = (0..5).map(|d| play(0, (today - d, 10, 0), 150, 200, Ended::Done, Source::Album)).collect();
         plays.push(play(1, (today, 10, 0), 250, 200, Ended::Done, Source::Album));
         let s = compute(&songs, &plays, Period::Week, Scope::Account, today);
-        assert!((s.top_artist_share() - 0.75).abs() < 1e-6);
     }
 
     #[test]

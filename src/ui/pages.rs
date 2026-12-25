@@ -3143,13 +3143,10 @@ fn settings_storage(app: &mut App, ui: &mut Ui) {
             }
             // Android has no file dialog to save it with.
             #[cfg(not(target_os = "android"))]
-            if pill(ui, tr!("settings-export-history"), None, false).clicked() {
-                let path = super::picking(|| {
-                    rfd::FileDialog::new().set_title(tr!("settings-export-history")).add_filter("JSON Lines", &["jsonl"]).set_file_name("listening history.jsonl").save_file()
-                });
-                if let Some(path) = path {
-                    app.listening.export(path);
-                }
+            if pill(ui, tr!("settings-export-history"), None, false).clicked()
+                && let Some(path) = rfd::FileDialog::new().set_title(tr!("settings-export-history")).add_filter("JSON Lines", &["jsonl"]).set_file_name("listening history.jsonl").save_file()
+            {
+                app.listening.export(path);
             }
         });
     });

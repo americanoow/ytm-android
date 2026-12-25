@@ -371,6 +371,14 @@ enum Dialog {
     ConfirmDeleteUpload { entity: String, title: String },
     /// Clearing the cache (Settings › Storage), asked about first.
     ConfirmClearCache,
+    /// An add YouTube Music refused, as some of `tracks` are in the playlist already:
+    /// add them anyway, skip those, or not. `duplicates` names them, by title, when known.
+    ConfirmAddDuplicates { playlist_id: String, playlist_title: String, tracks: Vec<Track>, duplicates: Vec<String> },
+    /// `info` until it loads; `busy` while a change is on its way; `confirm_off` asks
+    /// before turning collaboration off (that removes the collaborators).
+    Collaborate { id: String, info: Option<crate::ytm::Collaboration>, busy: bool, confirm_off: bool },
+    /// A song's length and credits (`track`).
+    SongInfo { track: Track, credits: SongCredits },
     /// Clearing the listening history (Settings › Storage), asked about first.
     ConfirmClearHistory,
 }

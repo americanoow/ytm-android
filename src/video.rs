@@ -18,6 +18,8 @@ use openh264::formats::YUVSource;
 use crate::audio::AudioStatus;
 use crate::innertube::VideoStream;
 
+/// How often waiting for a new URL looks whether the video was closed.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// Frames kept ready: under half a second, about 30 MB at 720p.
 const READY: usize = 12;
 /// Decoded this far behind the clock, a frame isn't worth converting: it would never show.
@@ -545,7 +547,7 @@ pub struct Player {
 impl Player {
     /// `hls_first`: whether visionOS's file URLs are refused partway here, so the video
     /// plays from its HLS segments; set when this finds that out itself.
-    pub fn start(stream: VideoStream, http: reqwest::Client, status: Arc<AudioStatus>, refresh: Refresh, hls_first: Arc<AtomicBool>) -> Self {
+    pub fn start(stream: VideoStream, status: Arc<AudioStatus>, refresh: Refresh, hls_first: Arc<AtomicBool>) -> Self {
         let height = stream.height;
         let shared = Arc::new(Shared::default());
         let (s, clock) = (shared.clone(), status.clone());
@@ -553,7 +555,7 @@ impl Player {
             .name("video".into())
             .spawn(move || {
                 // Stopped while asking for a fresh URL isn't a failure.
-                if let Err(e) = run(&stream, http, &clock, &s, &refresh, &hls_first)
+                if let Err(e) = run(&stream, crate::proxy::http_alone(), &clock, &s, &refresh, &hls_first)
                     && !s.stop.load(Ordering::Relaxed)
                 {
                     log::warn!("video: {e:#}");
@@ -1319,6 +1321,7 @@ mod tests {
         let http = RefCell::new(reqwest::Client::builder().no_proxy().build().unwrap());
         let stream = file_at(format!("{base}/file0?ip=192.0.2.1"), 1000);
         let url = RefCell::new(stream.url.clone());
+        let user_agent = RefCell::new(stream.user_agent.clone());
         let renewal = Renewal { stream: &stream, refresh: &refresh, shared: &Shared::default(), count: Cell::new(0) };
         // In two requests, as a video's fragments are: the second goes on with what the first got.
         let master = RefCell::new(None);
