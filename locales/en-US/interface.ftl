@@ -67,6 +67,7 @@ ui-options = Options
 ui-more-options = More options
 ui-song-options = Song options
 ui-share = Share
+ui-share-story = Share to story
 ui-edit = Edit
 ui-delete = Delete
 ui-remove = Remove

@@ -250,6 +250,13 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- The story picture, readable only by the app it is shared with. -->
+        <provider
+            android:name=".StoryProvider"
+            android:authorities="${applicationId}.story"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".PlaybackService"
             android:exported="false"

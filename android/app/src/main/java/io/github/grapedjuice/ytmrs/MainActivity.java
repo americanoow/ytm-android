@@ -324,6 +324,11 @@ public class MainActivity extends NativeActivity {
         });
     }
 
+    /** A song as a picture for a story, with its link copied (StoryShare). */
+    public void shareStory(String title, String artist, String cover, String link) {
+        StoryShare.share(this, title, artist, cover, link);
+    }
+
     /** The system's picker, for a picture (src/android/mod.rs). */
     public void pickPicture() {
         runOnUiThread(() -> {

@@ -303,6 +303,9 @@ pub enum Action {
     Dislike(Track),
     RemoveLike(Track),
     RemoveDislike(String),
+    /// A song as a picture for a story (Instagram, WhatsApp), on a phone.
+    #[cfg(target_os = "android")]
+    ShareStory(Track),
     /// A song's Hide song (true) or Unhide song (false).
     Hide(Track, bool),
     /// Hide artist (true) or Unhide artist (false), by the ids known (`hidden::artist_ids`).
