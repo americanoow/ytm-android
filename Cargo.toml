@@ -196,3 +196,7 @@ eframe = { path = "vendor/eframe" }
 epaint = { path = "vendor/epaint" }
 souvlaki = { path = "vendor/souvlaki" }
 winit = { path = "vendor/winit" }
+# rodio's cpal (0.17), with the Android output stream made for system equalizers: its own
+# audio session, music as media (vendor/cpal/src/host/aaudio). The other cpal (0.18, the
+# microphone) is the registry's.
+cpal = { path = "vendor/cpal" }

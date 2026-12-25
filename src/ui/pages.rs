@@ -2804,6 +2804,17 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut app.autoplay, tr!("settings-autoplay"));
         });
         divider(ui);
+        // A phone: a car or speakers connecting start the music, without opening the app.
+        #[cfg(target_os = "android")]
+        {
+            setting_row(ui, tr!("settings-bluetooth-autoplay"), Some(tr!("settings-bluetooth-autoplay-desc")), |ui| {
+                let mut on = crate::android::bluetooth_autoplay();
+                if toggle(ui, &mut on, tr!("settings-bluetooth-autoplay")).changed() {
+                    crate::android::set_bluetooth_autoplay(on);
+                }
+            });
+            divider(ui);
+        }
         setting_row(ui, tr!("settings-smart-shuffle"), Some(tr!("settings-smart-shuffle-desc")), |ui| {
             if toggle(ui, &mut app.smart_shuffle, tr!("settings-smart-shuffle")).changed() {
                 if app.smart_shuffle {
