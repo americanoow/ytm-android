@@ -31,6 +31,7 @@ import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.inputmethod.BaseInputConnection;
@@ -200,6 +201,29 @@ public class MainActivity extends NativeActivity {
         WindowManager.LayoutParams wanted = getWindow().getAttributes();
         wanted.preferredDisplayModeId = best.getModeId();
         getWindow().setAttributes(wanted);
+    }
+
+    /** For a light page under the system's bars (src/android/mod.rs). */
+    public void darkBarIcons() {
+        barIcons(true);
+    }
+
+    public void lightBarIcons() {
+        barIcons(false);
+    }
+
+    private void barIcons(boolean dark) {
+        runOnUiThread(() -> {
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars != null) {
+                int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                bars.setSystemBarsAppearance(dark ? both : 0, both);
+            }
+        });
+    }
+
+    public float fontScale() {
+        return getResources().getConfiguration().fontScale;
     }
 
     /** Whether the microphone may be used; asks for it when it may not. */

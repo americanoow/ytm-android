@@ -609,7 +609,13 @@ fn variant_number(a: &dyn dbus::arg::RefArg) -> Option<u64> {
     a.as_u64().or_else(|| a.as_iter()?.next().and_then(variant_number))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Android's dark theme switch, which winit doesn't tell.
+#[cfg(target_os = "android")]
+fn system_light() -> Option<bool> {
+    crate::android::light_theme()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 fn system_light() -> Option<bool> {
     None
 }

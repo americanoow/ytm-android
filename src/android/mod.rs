@@ -97,6 +97,14 @@ pub fn call_with_strings(method: &str, args: &[&str]) {
     });
 }
 
+/// Whether what's under the system's bars is light, so their icons go dark. Told on change.
+pub fn light_bars(light: bool) {
+    static TOLD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    if TOLD.swap(light.into(), std::sync::atomic::Ordering::Relaxed) != u8::from(light) {
+        call_with_strings(if light { "darkBarIcons" } else { "lightBarIcons" }, &[]);
+    }
+}
+
 type Picked = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
 
 /// Who asked for a picture.
@@ -151,6 +159,26 @@ fn downloads(change: impl FnOnce(&mut (usize, usize, usize))) {
         env.call_method(activity, "downloads", "(Ljava/lang/String;II)V", &[JValue::Object(&title), JValue::Int(done as i32), JValue::Int((total + singles) as i32)])?;
         Ok(())
     });
+}
+
+/// Whether the system's theme is the light one, when it says.
+pub fn light_theme() -> Option<bool> {
+    use android_activity::ndk::configuration::UiModeNight;
+    match app().config().ui_mode_night() {
+        UiModeNight::Yes => Some(false),
+        UiModeNight::No => Some(true),
+        _ => None,
+    }
+}
+
+/// How large the system's settings have text, 1 as it comes.
+pub fn font_scale() -> f32 {
+    let mut scale = 1.0;
+    with_activity(|env, activity| {
+        scale = env.call_method(activity, "fontScale", "()F", &[])?.f()?;
+        Ok(())
+    });
+    scale
 }
 
 /// Whether the app may use the microphone; asks the listener when it may not.

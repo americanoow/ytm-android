@@ -2327,6 +2327,9 @@ impl eframe::App for App {
         let light = self.light_pages(&ctx) && !self.fullscreen;
         let bar_light = light && np < 0.5;
         theme::set_mode(&ctx, light);
+        #[cfg(target_os = "android")]
+        // The strips under them stay the page's, over which now playing is drawn too.
+        crate::android::light_bars(light);
         // The mini player, or nothing but the background while the window changes size.
         let layout = self.mini.layout(&ctx);
         // Only the player bar shows the window's material once the pages are covered.
