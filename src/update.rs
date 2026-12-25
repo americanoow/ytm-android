@@ -827,7 +827,6 @@ impl Updater {
             let _ = relaunch;
             log::info!("update: installing APK {}", installer.display());
             crate::android::install_update(&installer);
-            return;
         }
         #[cfg(not(target_os = "android"))]
         {

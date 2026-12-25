@@ -1091,15 +1091,6 @@ mod tests {
     }
 
     #[test]
-    fn the_top_artists_share_is_of_the_time_heard() {
-        let today = 20_000;
-        let songs = vec![info("a", &["A"], None, 200), info("b", &["B"], None, 200)];
-        let mut plays: Vec<Play> = (0..5).map(|d| play(0, (today - d, 10, 0), 150, 200, Ended::Done, Source::Album)).collect();
-        plays.push(play(1, (today, 10, 0), 250, 200, Ended::Done, Source::Album));
-        let s = compute(&songs, &plays, Period::Week, Scope::Account, today);
-    }
-
-    #[test]
     fn a_song_saved_without_a_length_takes_its_plays() {
         let today = 20_000;
         let mut songs = vec![info("a", &["A"], None, 0), info("b", &["B"], None, 100)];

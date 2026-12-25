@@ -150,12 +150,12 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
-/// Deletes what writes that never finished left in `dir`: its `.tmp` files over an hour old,
+/// Deletes what writes that never finished left in `dir`: its `.tmp` files over five minutes old,
 /// so one under way is left alone.
 pub fn remove_unfinished(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
-        let old = e.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|m| m.modified().ok()).and_then(|m| m.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(3600));
+        let old = e.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|m| m.modified().ok()).and_then(|m| m.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(5 * 60));
         if old && e.file_name().to_string_lossy().ends_with(".tmp") {
             let _ = std::fs::remove_file(e.path());
         }
