@@ -357,7 +357,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     // music videos, with videos off: no switch on a song, and no music video looked up for
     // it. A music video keeps its own: it's the only way from its song back to the video.
     // A song standing in for a liked video is that video's too, as a music video is.
-    let songs_only = app.play_songs && !app.show_video && track.stands_for.is_none();
+    let songs_only = app.play_songs && !app.show_video && app.video_pref.is_none() && track.stands_for.is_none();
     if look.now_playing.show_video_switch && !app.jam.active() && (track.has_video() || (!songs_only && (app.playing_as().is_some() || app.song_video().is_some()))) {
         song_video_switch(app, ui, header);
     }
@@ -1548,8 +1548,7 @@ pub(super) fn song_video_switch(app: &mut App, ui: &mut Ui, header: Rect) {
         (widgets::chip(&mut row, crate::tr!("ui-song"), !picked).clicked(), widgets::chip(&mut row, crate::tr!("ui-video"), picked).clicked())
     };
     if (song && picked) || (video && !picked) {
-        let on_song = app.current().is_some_and(|t| !t.has_video());
-        app.actions.push(if on_song { Action::SongVideo(!picked) } else { Action::ToggleVideo });
+        app.actions.push(Action::SongVideo(!picked));
     }
 }
 

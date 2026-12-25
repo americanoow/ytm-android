@@ -45,7 +45,7 @@ pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
     let mut menu_ui = ui.new_child(UiBuilder::new().scope_id(egui::Id::unique("np-phone-menu")).max_rect(menu));
     // With the lyrics' own rows even over the cover: the sheet they're on covers this button.
     nowplaying::options_menu(app, &mut menu_ui, &heard, !app.no_lyrics(), false);
-    let songs_only = app.play_songs && !app.show_video && track.stands_for.is_none();
+    let songs_only = app.play_songs && !app.show_video && app.video_pref.is_none() && track.stands_for.is_none();
     if app.look().now_playing.show_video_switch && !app.jam.active() && (track.has_video() || (!songs_only && (app.playing_as().is_some() || app.song_video().is_some()))) {
         // As far in from the left as the two buttons on the right, so it stays centred.
         let middle = header.shrink2(vec2(2.0 * target.x + 8.0, 0.0));

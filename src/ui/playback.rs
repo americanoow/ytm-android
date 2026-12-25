@@ -127,8 +127,19 @@ impl App {
         }
     }
 
-    pub(super) fn allows_song_versions(&self) -> bool {
+    fn allows_song_versions(&self) -> bool {
+        self.play_songs && !self.video_default() && !self.jam.active()
+    }
+
+    /// The same for a queue still to start, which leaves the side picked for this one behind.
+    pub(super) fn new_queue_allows_song_versions(&self) -> bool {
         self.play_songs && !self.show_video && !self.jam.active()
+    }
+
+    /// The Song/Video default for the queue: a side picked by hand, else the "Show music
+    /// videos" setting.
+    fn video_default(&self) -> bool {
+        self.video_pref.unwrap_or(self.show_video)
     }
 
     fn wants_song_version(&self, t: &Track) -> bool {
@@ -272,6 +283,8 @@ impl App {
         self.drop_pending_play();
         self.picked = true;
         self.recoveries = 0;
+        // Its first song starts from the setting, not the side picked before.
+        self.video_pref = None;
         self.start_current(Duration::ZERO, true, start);
     }
 
@@ -336,6 +349,7 @@ impl App {
         self.ended = false;
         // Not a new play: an old song version mustn't come back with its video.
         self.playing_as = None;
+        self.video_pref = None;
         self.queue_source = None;
         self.listened_at = q.watched_at;
         self.audio.send(AudioCmd::Stop);
@@ -473,7 +487,7 @@ impl App {
     /// song's switch. Lyrics are timed to the song, so they don't go with it.
     pub(super) fn shown_video(&self) -> Option<&Track> {
         let t = self.playing_track().filter(|t| t.has_video() && !self.jam.active())?;
-        (self.show_video || self.playing_as().is_some()).then_some(t)
+        (self.video_default() || self.playing_as().is_some()).then_some(t)
     }
 
     /// What the Song/Video switch shows picked: on a song, whether its music video plays
@@ -481,14 +495,23 @@ impl App {
     pub(super) fn video_picked(&self) -> bool {
         match self.current() {
             Some(t) if !t.has_video() => self.playing_as().is_some(),
-            _ => self.show_video,
+            _ => self.video_default(),
         }
     }
 
     /// The current song's music video, for its Song/Video switch. Asked for the first
     /// time it's wanted, once per song.
-    pub(super) fn song_video(&mut self) -> Option<&crate::ytm::MusicVideo> {
-        let t = self.current().filter(|t| !t.has_video() && !self.jam.active())?;
+    pub(super) fn song_video(&mut self) -> Option<crate::ytm::MusicVideo> {
+        let t = self.current().filter(|t| !t.has_video() && !self.jam.active())?.clone();
+        self.song_video_of(&t)
+    }
+
+    /// `t`'s music video, looked up and cached once. `None` while it's looked up, when it
+    /// has none, or when it's hidden here.
+    fn song_video_of(&mut self, t: &Track) -> Option<crate::ytm::MusicVideo> {
+        if t.has_video() || self.jam.active() {
+            return None;
+        }
         if !self.music_videos.contains_key(&t.id) {
             let t = t.clone();
             if self.music_videos.len() >= 1000 {
@@ -504,25 +527,52 @@ impl App {
                 return None;
             }
         }
-        let found = self.current().and_then(|t| self.music_videos.get(&t.id))?.as_ref()?;
-        (!(self.hide_explicit && found.video.explicit)).then_some(found)
+        self.known_video(t).cloned()
+    }
+
+    /// `t`'s music video, if it has been looked up and isn't hidden here.
+    fn known_video(&self, t: &Track) -> Option<&crate::ytm::MusicVideo> {
+        self.music_videos.get(&t.id)?.as_ref().filter(|found| !(self.hide_explicit && found.video.explicit))
+    }
+
+    /// The music video `t` will start as when it comes on, after a remembered Video pick.
+    pub(super) fn video_ahead(&self, t: &Track) -> Option<&crate::ytm::MusicVideo> {
+        auto_song_video(self.video_pref, self.jam.active(), t.has_video(), false).then(|| self.known_video(t)).flatten()
+    }
+
+    /// `video_ahead`, asking for it first if it hasn't been: known by the time `t` comes on,
+    /// `t` doesn't start as its song and then again as the video.
+    fn look_up_video_ahead(&mut self, t: &Track) -> Option<crate::ytm::MusicVideo> {
+        if auto_song_video(self.video_pref, self.jam.active(), t.has_video(), false) { self.song_video_of(t) } else { None }
+    }
+
+    /// A remembered Video pick: start the current song's music video when it's known, or
+    /// ask for it first and let the answer swap it in. Nothing for a video or with none.
+    pub(super) fn play_remembered_video(&mut self) {
+        let Some(t) = self.current().cloned() else { return };
+        if !auto_song_video(self.video_pref, self.jam.active(), t.has_video(), self.playing_as().is_some()) {
+            return;
+        }
+        if self.song_video_of(&t).is_some() {
+            self.play_music_video();
+        }
     }
 
     /// Where the current track is: where it's to start from when it's waiting to (a
-    /// switch made while paused), or the player's position.
+    /// switch made while paused) or still loading, or the player's position.
     fn current_at(&self) -> Duration {
-        self.resume_at.unwrap_or_else(|| self.audio.status.position())
+        self.resume_at.unwrap_or_else(|| if self.buffering { self.starting_at } else { self.audio.status.position() })
     }
 
     /// How far the music video playing for the current song runs ahead of the song.
-    fn video_offset(&self) -> i64 {
+    pub(super) fn video_offset(&self) -> i64 {
         let (Some(song), Some(video)) = (self.current(), self.playing_as()) else { return 0 };
         self.music_videos.get(&song.id).and_then(Option::as_ref).filter(|m| m.video.id == video.id).map_or(0, |m| m.offset_ms)
     }
 
     /// From its video to its song version, at about the same place.
     pub(super) fn play_song_version(&mut self) {
-        let at = self.audio.status.position();
+        let at = self.current_at();
         if self.playing() || self.buffering {
             self.start_current(at, false, Start::Swap);
         } else {
@@ -537,7 +587,7 @@ impl App {
         if self.playing_as().is_some() {
             return;
         }
-        let Some(found) = self.song_video().cloned() else { return };
+        let Some(found) = self.song_video() else { return };
         let Some(listed) = self.current_id().map(str::to_owned) else { return };
         let at = shifted(self.current_at(), found.offset_ms);
         self.playing_as = Some(PlayingAs { generation: self.generation, listed, song: found.video });
@@ -566,9 +616,26 @@ impl App {
         // Picking up mid-song (a resume, a download that broke off): the position is the
         // song version's when one was playing, so that goes on; a music video stays one.
         // Likewise a song's music video.
-        let carried = if kept || (at.is_zero() && !swap) || self.jam.active() { None } else { self.playing_as().cloned() };
+        let mut carried = if kept || (at.is_zero() && !swap) || self.jam.active() { None } else { self.playing_as().cloned() };
+        // A remembered Video pick starts the next song as its music video when one is
+        // known, from the song's place in it; an unknown one is looked up and swapped in.
+        let mut video_offset = None;
+        if !swap
+            && auto_song_video(self.video_pref, self.jam.active(), track.has_video(), carried.is_some())
+            && let Some(found) = self.song_video_of(&track)
+        {
+            carried = Some(found.video);
+            video_offset = Some(found.offset_ms);
+        }
         // A link's time is a new play starting partway in: no picking up, as from 0:00.
         let from = linked.unwrap_or(at);
+        let from_start = from.is_zero();
+        // `listed_at`: the same place in the track as listed, which plays if its video won't.
+        let (from, listed_at) = match video_offset {
+            Some(ms) => (shifted(from, ms), from),
+            None if carried.is_some() => (from, shifted(from, -self.video_offset())),
+            None => (from, from),
+        };
         self.queue.started();
         self.clear_staged();
         self.resume_at = None;
@@ -588,19 +655,21 @@ impl App {
         let shown = carried.clone().unwrap_or_else(|| track.clone());
         self.audio.status.duration_ms.store(shown.duration.map_or(0, |d| d as u64 * 1000), Ordering::Relaxed);
         // A song running into the next crossfades (so does Next, when that's switched
-        // on); going back or picking a song cuts over.
-        let handoff = self.handoff && from.is_zero();
+        // on); going back or picking a song cuts over. A song's
+        // music video starts where the song does in it.
+        let handoff = self.handoff && from_start;
         self.audio.send(if handoff { AudioCmd::Handoff } else { AudioCmd::Stop });
         self.song_sound.crossfading_into = (handoff && self.crossfade).then_some(self.generation);
         self.audio.send(AudioCmd::Warm);
         self.buffering = true;
+        self.starting_at = from;
         self.seek_drag = None;
         // A carried song version goes with its music video, which plays if the song won't.
         // A kept row uses the current preference even when its play starts partway in.
         let song_of = if carried.is_none() && (at.is_zero() || swap || kept) { self.song_of(&track) } else { None };
         self.playing_as = carried.clone().map(|song| PlayingAs { generation: self.generation, listed: track.id.clone(), song });
         self.start_sound(Arc::default());
-        self.backend.request(Req::Play { video_id: track.id.clone(), generation: self.generation, at: from, report, song_of, song: carried.map(Box::new) });
+        self.backend.request(Req::Play { video_id: track.id.clone(), generation: self.generation, at: from, listed_at, report, song_of, song: carried.map(Box::new) });
         self.show_in_media(&shown);
         if let Some(m) = &mut self.media {
             m.start(from);
@@ -761,16 +830,24 @@ impl App {
         }
         let repeat_one = self.repeats_one();
         let Some(track) = self.gapless_next(repeat_one).cloned() else { return };
+        // To play as its music video: that's what is staged. One to start partway in opens
+        // there when this song ends.
+        let video = self.look_up_video_ahead(&track);
+        if video.as_ref().is_some_and(|v| !video_follows_gapless(v.offset_ms)) {
+            return;
+        }
+        let video = video.map(|v| v.video);
         // The song playing may have changed since the last frame.
         self.sync_song_sound();
         let speed = Arc::<crate::audio::tempo::Speed>::default();
-        self.staged_tempo(&track, None).put_in(&speed);
+        self.staged_tempo(&track, video.as_ref()).put_in(&speed);
         let song_of = self.song_of(&track);
         let generation = self.alloc_generation();
-        let fallback_duration_ms = track.duration.map_or(0, |d| d as u64 * 1000);
+        let plays = video.as_ref().unwrap_or(&track).clone();
+        let fallback_duration_ms = plays.duration.map_or(0, |d| d as u64 * 1000);
         self.audio.status.staged_gen.store(generation, Ordering::Release);
-        self.staged = Some(StagedNext { after, generation, repeat_one, want_song: song_of.is_some(), track: track.clone(), song: None, speed: speed.clone() });
-        self.backend.request(Req::StageNext { video_id: track.id, after, generation, song_of, fallback_duration_ms, speed });
+        self.staged = Some(StagedNext { after, generation, repeat_one, want_song: song_of.is_some(), want_video: video.is_some(), track, song: video, speed: speed.clone() });
+        self.backend.request(Req::StageNext { video_id: plays.id, after, generation, song_of, fallback_duration_ms, speed });
     }
 
     /// Drop any staged gapless next track (when the queue, repeat/shuffle, or settings change).
@@ -793,7 +870,7 @@ impl App {
             && !self.jam.guest()
             && staged.after == self.generation
             && staged.repeat_one == repeat_one
-            && expected.is_some_and(|t| t.id == staged.track.id && self.wants_song_version(t) == staged.want_song);
+            && expected.is_some_and(|t| t.id == staged.track.id && self.wants_song_version(t) == staged.want_song && self.video_ahead(t).is_some() == staged.want_video);
         if matches {
             self.staged_tempo(&staged.track, staged.song.as_ref()).put_in(&staged.speed);
         } else {
@@ -874,6 +951,7 @@ impl App {
         self.request_art();
         self.refresh_lyrics(shown);
         self.top_up();
+        self.play_remembered_video();
         self.prefetch_next();
     }
 
@@ -1006,12 +1084,12 @@ impl App {
     }
 
     /// Fetch whatever plays after the current track so skipping is instant.
-    pub(super) fn prefetch_next(&self) {
-        if let Some(t) = self.queue.upcoming()
-            && self.staged.as_ref().is_none_or(|s| s.track.id != t.id)
-        {
-            self.backend.request(Req::Prefetch { video_id: t.id.clone(), song_of: self.song_of(t) });
-        }
+    pub(super) fn prefetch_next(&mut self) {
+        let Some(t) = self.queue.upcoming().filter(|t| self.staged.as_ref().is_none_or(|s| s.track.id != t.id)).cloned() else { return };
+        // As the music video it will start as, once that's known (`Resp::MusicVideo`).
+        let video = self.look_up_video_ahead(&t).map(|v| v.video);
+        let song_of = self.song_of(&t);
+        self.backend.request(Req::Prefetch { video_id: video.unwrap_or(t).id, song_of });
     }
 
     pub(super) fn next(&mut self) {
@@ -1128,7 +1206,40 @@ impl App {
     }
 }
 
+/// Whether a queued song starts as Video because the listener picked Video by hand:
+/// not in a jam, on a song rather than a video upload, and before any stand-in plays.
+fn auto_song_video(pref: Option<bool>, jam: bool, has_video: bool, playing_as: bool) -> bool {
+    pref == Some(true) && !jam && !has_video && !playing_as
+}
+
+/// Whether a music video `offset_ms` from its song can follow gaplessly, which starts it at
+/// 0:00: not one whose song starts later in it.
+fn video_follows_gapless(offset_ms: i64) -> bool {
+    shifted(Duration::ZERO, offset_ms).is_zero()
+}
+
 /// `at` moved by `ms`, not before the start.
-fn shifted(at: Duration, ms: i64) -> Duration {
+pub(super) fn shifted(at: Duration, ms: i64) -> Duration {
     Duration::from_millis((at.as_millis() as i64).saturating_add(ms).max(0) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{auto_song_video, video_follows_gapless};
+
+    #[test]
+    fn songs_start_as_videos_only_after_video_was_picked() {
+        assert!(auto_song_video(Some(true), false, false, false));
+        assert!(!auto_song_video(None, false, false, false), "nothing picked: the setting is for music videos");
+        assert!(!auto_song_video(Some(false), false, false, false));
+        assert!(!auto_song_video(Some(true), true, false, false), "a jam plays the host's upload");
+        assert!(!auto_song_video(Some(true), false, true, false), "a video already");
+        assert!(!auto_song_video(Some(true), false, false, true), "its video plays already");
+    }
+
+    #[test]
+    fn a_video_starting_later_than_its_song_isnt_gapless() {
+        assert!(video_follows_gapless(0) && video_follows_gapless(-500));
+        assert!(!video_follows_gapless(4000));
+    }
 }

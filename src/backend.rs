@@ -114,8 +114,9 @@ pub enum Req {
     /// YouTube about the play (not when picking up a song already counted). `song_of`:
     /// the track, when it's a music video to play as its song version if one is found.
     /// `song`: the song version already playing for the music video `video_id` (picked up
-    /// mid-song): played without a lookup, and the video if it won't.
-    Play { video_id: String, generation: u64, at: std::time::Duration, report: bool, song_of: Option<Track>, song: Option<Box<Track>> },
+    /// mid-song), or the music video for the song: played without a lookup, and `video_id`
+    /// if it won't, from `listed_at` (a music video and its song may start apart).
+    Play { video_id: String, generation: u64, at: std::time::Duration, listed_at: std::time::Duration, report: bool, song_of: Option<Track>, song: Option<Box<Track>> },
     /// A video's stream, for showing it: the tallest at most `max_height`.
     VideoStream { video_id: String, max_height: u32 },
     /// A song's music video, for Now playing's Song/Video switch.
@@ -1159,6 +1160,17 @@ pub struct Backend {
     batch: Arc<std::sync::Mutex<DownloadQueue>>,
 }
 
+/// Which play of a song `Backend::start_playback` starts, as `Req::Play` has it: the
+/// one the player wants by now (`generation`), from where in the song (`at`), and
+/// whether it's told to YouTube Music as a listen (`report`).
+struct Play {
+    generation: u64,
+    at: std::time::Duration,
+    /// The same place in the track as listed, for when what stands in for it won't play.
+    listed_at: std::time::Duration,
+    report: bool,
+}
+
 impl Backend {
     pub fn new(
         storage: PathBuf,
@@ -1679,7 +1691,7 @@ impl Backend {
                     Some(r) => r,
                     None => return Ok(None),
                 },
-                Req::Play { video_id, generation, at, report, song_of, song } => match self.start_playback(&video_id, song_of.as_ref(), song.map(|t| *t), generation, at, report).await {
+                Req::Play { video_id, generation, at, listed_at, report, song_of, song } => match self.start_playback(&video_id, song_of.as_ref(), song.map(|t| *t), Play { generation, at, listed_at, report }).await {
                     Ok(()) => return Ok(None),
                     Err(e) => {
                         log::warn!("play {video_id}: {e:#}");
@@ -2189,7 +2201,8 @@ impl Backend {
         Ok(())
     }
 
-    async fn start_playback(&self, listed: &str, song_of: Option<&Track>, carried: Option<Track>, generation: u64, at: std::time::Duration, report: bool) -> anyhow::Result<()> {
+    async fn start_playback(&self, listed: &str, song_of: Option<&Track>, carried: Option<Track>, play: Play) -> anyhow::Result<()> {
+        let Play { generation, at, listed_at, report } = play;
         let t0 = std::time::Instant::now();
         // Skipped past: a wait for its stream ends there.
         let skipped = || self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation;
@@ -2290,6 +2303,8 @@ impl Backend {
                 }
             }
         };
+        // What was carried wouldn't open: the listed track plays, from its own place.
+        let at = if was_carried && song.is_none() { listed_at } else { at };
         // If the song's audio won't start after all, the music video plays instead.
         let fallback = song.is_some().then(|| (self.clone(), listed.to_owned(), report));
         if let Some(song) = song {
@@ -2339,7 +2354,7 @@ impl Backend {
                 Some((this, listed, report)) => {
                     log::warn!("{listed}'s song won't start ({e}); playing the music video");
                     let _ = tx.send(Resp::PlayingAs { generation, listed: listed.clone(), song: None });
-                    this.request(Req::Play { video_id: listed, generation, at, report, song_of: None, song: None });
+                    this.request(Req::Play { video_id: listed, generation, at: listed_at, listed_at, report, song_of: None, song: None });
                     wake();
                 }
                 // Each time a source more is passed over, so this ends: on a stream that
@@ -2347,7 +2362,7 @@ impl Backend {
                 None if shared2.refusal_told() && !shared2.failure().is_some_and(|f| f.offer_backup) => {
                     let (this, listed, report) = reopen;
                     log::warn!("{listed} was refused before it started ({e}); opening it again");
-                    this.request(Req::Play { video_id: listed, generation, at, report, song_of: None, song: None });
+                    this.request(Req::Play { video_id: listed, generation, at, listed_at: at, report, song_of: None, song: None });
                 }
                 None => {
                     let (msg, offer_backup_at) = match shared2.failure() {

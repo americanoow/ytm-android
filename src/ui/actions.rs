@@ -213,6 +213,9 @@ impl App {
             }
             Action::ToggleVideo => {
                 self.show_video = !self.show_video;
+                // Set here, it speaks for the queue too: the side picked for it goes first,
+                // or what starts again below would go by that.
+                self.video_pref = None;
                 // Its song is playing: a video only stays in time with its own audio. A
                 // song's music video goes with Video off; Video on leaves a song be.
                 if self.show_video == self.current().is_some_and(Track::has_video) {
@@ -221,14 +224,23 @@ impl App {
                     self.play_song_version();
                 }
             }
-            // Picked on a song's switch, Video or Song sticks for videos too, as their own
-            // switch does.
+            // The Song/Video switch, on a song's music video or a music video itself. The
+            // side picked carries on for the queue; the "Show music videos" setting stays
+            // as it was.
             Action::SongVideo(video) => {
-                self.show_video = video;
-                if video {
-                    self.play_music_video();
-                } else {
+                self.video_pref = Some(video);
+                let before = self.generation;
+                if video == self.current().is_some_and(Track::has_video) {
                     self.play_listed_upload();
+                } else if video {
+                    self.play_music_video();
+                } else if self.current().is_some_and(|t| t.music_video) && self.play_songs && !self.jam.active() {
+                    self.play_song_version();
+                }
+                // What plays goes on as it was: the next song may still change sides. (One
+                // that started again fetches it once it plays.)
+                if self.generation == before {
+                    self.prefetch_next();
                 }
             }
             Action::Seek(secs) => {
