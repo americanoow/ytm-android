@@ -1060,6 +1060,9 @@ pub struct App {
     smoke: Option<String>,
     /// The one part of egui's memory that's saved (see `save`).
     zoom: f32,
+    /// The system's text size the zoom goes by so far, and whether it was looked at yet.
+    #[cfg(target_os = "android")]
+    font_scale: (f32, bool),
 }
 
 /// Longest crossfade offered, in seconds.
@@ -1524,6 +1527,8 @@ impl App {
             share_pending: None,
             smoke: None,
             zoom: 1.0,
+            #[cfg(target_os = "android")]
+            font_scale: (get("font_scale").and_then(|v| v.parse().ok()).filter(|v| (0.5..=3.0).contains(v)).unwrap_or(1.0), false),
             home_mood: false,
         };
         app.queue.hide_explicit = hide_explicit;
@@ -2656,6 +2661,20 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "android")]
+        if !self.font_scale.1 {
+            // Larger text in the system's settings is a larger app. Zoom, as it was set, on top.
+            let now = crate::android::font_scale().clamp(0.85, 1.3);
+            if (now - self.font_scale.0).abs() > 0.01 {
+                let before = ctx.zoom_factor();
+                let zoom = (before * now / self.font_scale.0).clamp(0.75, 2.0);
+                // Set as it is: `set_zoom_factor` goes by the last frame's window, and there
+                // was none yet. This frame's was measured at the zoom before.
+                ctx.options_mut(|o| o.zoom_factor = zoom);
+                raw.screen_rect = raw.screen_rect.map(|r| r * (before / zoom));
+            }
+            self.font_scale = (now, true);
+        }
         self.zoom = ctx.zoom_factor();
         #[cfg(target_os = "android")]
         crate::android::input(ctx, raw);
@@ -2702,6 +2721,8 @@ impl eframe::App for App {
         // in points at this zoom. Everything else in egui's memory starts fresh.
         storage.set_string("egui", format!("(options:(zoom_factor:{:?}))", self.zoom));
         if std::env::var_os("YTM_MUTE").is_none() {
+            #[cfg(target_os = "android")]
+            storage.set_string("font_scale", self.font_scale.0.to_string());
             storage.set_string("volume", self.audio.own_volume().to_string());
         }
         let repeat = match self.queue.repeat {
