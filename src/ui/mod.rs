@@ -821,6 +821,10 @@ pub struct App {
     /// for every song. Its room is saved, as a taste.
     reverb: u8,
     reverb_room: crate::audio::reverb::RoomSize,
+    /// The bass boost, 0 (off) to 100: not saved, like the reverb.
+    bass: u8,
+    /// The pitch goes with the speed for now, whatever `keep_pitch` says (not saved).
+    pitch_follows: bool,
     /// Songs with a sound of their own. While one plays, the equalizer and the speed's
     /// fields above are that song's, and the usual ones wait in here.
     song_sound: song_sound::SongSound,
@@ -1395,6 +1399,8 @@ impl App {
             transpose: 0,
             reverb: 0,
             reverb_room: get("reverb_room").map(|v| crate::audio::reverb::RoomSize::from_key(&v)).unwrap_or_default(),
+            bass: 0,
+            pitch_follows: false,
             segments: None,
             segment_skipped: f64::NEG_INFINITY,
             ab_loop: None,
