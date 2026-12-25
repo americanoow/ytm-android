@@ -778,6 +778,13 @@ pub fn on_fill(fill: Color32) -> Color32 {
     if contrast(dark, fill) > contrast(Color32::WHITE, fill) { dark } else { Color32::WHITE }
 }
 
+/// `c`, an accent for dark pages: a gray cover's gray would read as switched off beside the
+/// dimmed icons and text, so it's nearly white instead.
+pub fn lively(c: Color32) -> Color32 {
+    let (max, min) = (c.r().max(c.g()).max(c.b()), c.r().min(c.g()).min(c.b()));
+    if max - min < 40 { lerp_color(c, Color32::WHITE, 0.85) } else { c }
+}
+
 /// `c`, with only as much black mixed in as it takes to reach this contrast on a light `bg`.
 pub fn deepen(c: Color32, bg: Color32, ratio: f32) -> Color32 {
     if contrast(c, bg) >= ratio {
@@ -1903,6 +1910,13 @@ mod tests {
         assert_eq!(on_fill(Color32::from_rgb(0xff, 0xb0, 0x00)), dark);
         assert_eq!(on_fill(Color32::from_rgb(0x1d, 0xb9, 0x54)), dark);
         assert_eq!(on_fill(Color32::from_rgb(0x20, 0x20, 0x60)), Color32::WHITE);
+    }
+
+    #[test]
+    fn a_gray_accent_is_lit_and_a_colored_one_kept() {
+        assert!(lively(Color32::from_rgb(120, 118, 124)).r() > 230);
+        let orange = Color32::from_rgb(0xe0, 0x80, 0x20);
+        assert_eq!(lively(orange), orange);
     }
 
     #[test]

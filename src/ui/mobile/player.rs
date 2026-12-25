@@ -296,8 +296,15 @@ fn controls(app: &mut App, ui: &mut Ui, r: Rect) {
     let step = ((r.width() - target.x) / 2.0).min(144.0);
     let slot = |dx: f32| Rect::from_center_size(pos2(c.x + dx, c.y), target);
     let accent = app.accent_color();
-    let on = |on: bool| if on { accent } else { DIM };
-    if super::button(ui, slot(-step), icon::SHUFFLE, 22.0, crate::tr!("ui-shuffle"), on(app.queue.shuffled())).clicked() {
+    // On shows by a dot below as well: some covers' colors are close to the dimmed icons'.
+    let on = |ui: &Ui, dx: f32, on: bool| {
+        if on {
+            ui.painter().circle_filled(slot(dx).center() + vec2(0.0, 18.0), 2.0, accent);
+        }
+        if on { accent } else { DIM }
+    };
+    let shuffle = on(ui, -step, app.queue.shuffled());
+    if super::button(ui, slot(-step), icon::SHUFFLE, 22.0, crate::tr!("ui-shuffle"), shuffle).clicked() {
         app.toggle_shuffle();
     }
     if super::button(ui, slot(-step / 2.0 - 8.0), icon::SKIP_BACK, 30.0, crate::tr!("ui-previous"), Color32::WHITE).clicked() {
@@ -311,7 +318,8 @@ fn controls(app: &mut App, ui: &mut Ui, r: Rect) {
         Repeat::All => (icon::REPEAT, true),
         Repeat::One => (icon::REPEAT_1, true),
     };
-    if super::button(ui, slot(step), glyph, 22.0, crate::tr!("ui-repeat"), on(repeating)).clicked() {
+    let color = on(ui, step, repeating);
+    if super::button(ui, slot(step), glyph, 22.0, crate::tr!("ui-repeat"), color).clicked() {
         app.queue.repeat = app.queue.repeat.next();
     }
     let playing = app.playing();

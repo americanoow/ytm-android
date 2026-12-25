@@ -1933,7 +1933,7 @@ impl App {
     fn accent_color(&self) -> Color32 {
         let c = self.base_accent();
         // A pale cover colour would barely show on light pages: deepen it.
-        if theme::light() { theme::deepen(c, theme::bg(), 3.0) } else { c }
+        if theme::light() { theme::deepen(c, theme::bg(), 3.0) } else { theme::lively(c) }
     }
 
     /// Whether pages draw light: Settings › Appearance › Mode, in any theme.
