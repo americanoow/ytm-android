@@ -392,6 +392,35 @@ fn hwnd(_: &eframe::CreationContext) -> Option<*mut std::ffi::c_void> {
     None
 }
 
+/// Writes what it's given to `to` without what's the user's own: the log is attached to bug
+/// reports, which anyone can read. The home folder, often named for its owner, is `~`, and the
+/// addresses in network errors, which have the title a lyrics search was for, are left out.
+#[cfg(not(target_os = "android"))]
+struct Private<W> {
+    to: W,
+    home: String,
+}
+
+#[cfg(not(target_os = "android"))]
+impl<W: std::io::Write> std::io::Write for Private<W> {
+    /// The logger hands over a whole line at a time.
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut line = ui::without_urls(String::from_utf8_lossy(buf).into_owned());
+        // As it is, as `{:?}` writes it, and as a file's address has it. (`/` is no one's.)
+        if self.home.len() > 1 {
+            for home in [self.home.replace('\\', "\\\\"), self.home.replace('\\', "/"), self.home.clone()] {
+                line = line.replace(&home, "~");
+            }
+        }
+        self.to.write_all(line.as_bytes())?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.to.flush()
+    }
+}
+
 /// Log to stderr in debug builds; release builds have no console, so log to a file
 /// next to the settings (overwritten each launch).
 #[cfg(target_os = "android")]
@@ -427,7 +456,8 @@ fn init_logging() {
         // The last run's log too: reopening the app after a problem would otherwise wipe it.
         let _ = std::fs::rename(dir.join("ytm-rs.log"), dir.join("ytm-rs.prev.log"));
         if let Ok(file) = std::fs::File::create(dir.join("ytm-rs.log")) {
-            builder.target(env_logger::Target::Pipe(Box::new(file)));
+            let home = directories::BaseDirs::new().map(|d| d.home_dir().to_string_lossy().into_owned());
+            builder.target(env_logger::Target::Pipe(Box::new(Private { to: file, home: home.unwrap_or_default() })));
         }
     }
     builder.init();
@@ -583,7 +613,26 @@ pub fn data_dir() -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{saved_on, use_x11};
+    use super::{Private, saved_on, use_x11};
+    use std::path::Path;
+
+    #[test]
+    fn the_log_leaves_out_the_users_home_and_searches() {
+        use std::io::Write;
+        let logged = |home: &str, line: &str| {
+            let mut log = Private { to: Vec::new(), home: home.into() };
+            log.write_all(line.as_bytes()).unwrap();
+            String::from_utf8(log.to).unwrap()
+        };
+        let home = r"C:\Users\Zoë";
+        assert_eq!(logged(home, "saved C:\\Users\\Zoë\\Music\\a.opus, Zoë\n"), "saved ~\\Music\\a.opus, Zoë\n");
+        assert_eq!(logged(home, &format!("{:?}", Path::new(r"C:\Users\Zoë\a"))), r#""~\\a""#);
+        assert_eq!(logged(home, "file:///C:/Users/Zoë/a"), "file:///~/a");
+        assert_eq!(logged("/home/zoe", "open /home/zoe/.local/share: denied"), "open ~/.local/share: denied");
+        assert_eq!(logged("/home/zoe", "lrclib: timed out for url (https://a.example/s?track_name=Song)\n"), "lrclib: timed out\n");
+        assert_eq!(logged("/", "a/b"), "a/b");
+        assert_eq!(logged("", "a/b"), "a/b");
+    }
 
     #[test]
     fn an_x11_window_on_wayland_only_when_wanted() {

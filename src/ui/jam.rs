@@ -321,7 +321,7 @@ fn on_event(app: &mut App, e: Event) {
             sync(app);
         }
         Event::Req { from, name, cmd } => {
-            log::info!("jam: {name} asks {cmd:?}");
+            log::info!("jam: a guest asks to {}", if cmd.is_control() { "control playback" } else { "add a song" });
             host_request(app, from, name, cmd);
         }
         Event::Notice(m) => {
@@ -443,7 +443,7 @@ fn host_request(app: &mut App, from: String, name: String, cmd: Cmd) {
         }
         // Their app checks this too; two adds can cross the latest state, though.
         if waiting(app, &from) >= GUEST_WAITING && from != app.jam.you {
-            log::info!("jam: {name} already has {GUEST_WAITING} songs waiting");
+            log::info!("jam: a guest already has {GUEST_WAITING} songs waiting");
             return;
         }
     }
