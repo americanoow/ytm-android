@@ -1716,7 +1716,7 @@ pub(super) fn tempo_parts(t: Tempo) -> impl Iterator<Item = String> {
 /// The player bar's speed button: an icon, lit (with the dot under it) when the speed,
 /// pitch, reverb or bass isn't normal, and its tooltip says what's set. The dot is a short bar
 /// while the song plays with a sound of its own. Opens sliders for them.
-fn tempo_button(app: &mut App, ui: &mut Ui, r: Rect, size: f32, rest: f32, accent: Color32, dot_floor: f32) {
+pub(super) fn tempo_button(app: &mut App, ui: &mut Ui, r: Rect, size: f32, rest: f32, accent: Color32, dot_floor: f32) {
     let jam = app.jam.active();
     let changed = !jam && app.tempo_changed();
     let own = app.song_sound.is_own();

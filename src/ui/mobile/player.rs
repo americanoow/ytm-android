@@ -36,6 +36,11 @@ pub(in super::super) fn body(app: &mut App, ui: &mut Ui, now: f64) {
     if super::button(ui, close, icon::CHEVRON_DOWN, 24.0, crate::tr!("ui-close-now-playing"), Color32::WHITE).clicked() {
         app.np_open = false;
     }
+    if app.tempo_on {
+        let tempo = close.translate(vec2(target.x, 0.0));
+        let accent = app.accent_color();
+        super::super::shell::tempo_button(app, ui, tempo, 22.0, 1.0, accent, tempo.bottom() - 6.0);
+    }
     let menu = Rect::from_min_size(pos2(area.right() - 4.0 - target.x, header.center().y - target.y / 2.0), target);
     let share = menu.translate(vec2(-target.x, 0.0));
     if super::button(ui, share, ' ', 22.0, crate::tr!("ui-share"), Color32::WHITE).clicked() {
