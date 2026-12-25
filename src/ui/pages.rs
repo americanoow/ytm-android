@@ -1248,6 +1248,34 @@ fn radio(first: &Track, mix: &Option<String>) -> Action {
     }
 }
 
+/// A collection's total length in its largest unit plus the next one down when
+/// that is nonzero ("1 hr, 23 min"), so seconds are dropped from an hour up. Hours
+/// are the largest unit: a day or more keeps its minutes ("24 hr, 45 min").
+fn collection_duration(seconds: u64) -> String {
+    let hours = seconds / 3_600;
+    let minutes = seconds / 60 % 60;
+    let remaining_seconds = seconds % 60;
+    if hours > 0 {
+        if minutes > 0 { tr!("ui-duration-hours-minutes", hours = hours, minutes = minutes) } else { tr!("ui-duration-hours", hours = hours) }
+    } else if seconds >= 60 {
+        if remaining_seconds > 0 { tr!("ui-duration-minutes-seconds", minutes = seconds / 60, seconds = remaining_seconds) } else { tr!("ui-duration-minutes", minutes = seconds / 60) }
+    } else {
+        tr!("ui-duration-seconds", seconds = seconds)
+    }
+}
+
+/// The header's line under the byline: how many songs, and how long they are. A playlist's
+/// byline already has YouTube Music's own count, so only the length goes here, and only once
+/// `complete`: until then `seconds` is just the songs that have loaded. The line keeps its
+/// height meanwhile, so the page doesn't move when it comes.
+fn length_line(c: &crate::backend::Collection, seconds: u64, complete: bool) -> String {
+    match (c.count, complete) {
+        (Some(_), true) => collection_duration(seconds),
+        (Some(_), false) => " ".to_owned(),
+        (None, _) => format!("{} • {}", c.item_count(c.tracks.len() as u64), collection_duration(seconds)),
+    }
+}
+
 fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if app.opened(id).is_none() {
         placeholder(app, ui, now, 1, 232.0);
@@ -1335,11 +1363,9 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 {
                     acts.push(Action::Open(Target::Artist(artist.clone())));
                 }
-                let total: u32 = tracks.iter().filter_map(|t| t.duration).sum();
+                let total: u64 = tracks.iter().filter_map(|t| t.duration).map(u64::from).sum();
                 if total > 0 {
-                    ui.label(
-                        RichText::new(format!("{} • {}", c.item_count(tracks.len() as u64), tr!("transfer-minutes", count = total / 60))).font(theme::regular(13.5)).color(theme::text_faint()),
-                    );
+                    ui.label(RichText::new(length_line(c, total, o.complete)).font(theme::regular(13.5)).color(theme::text_faint()));
                 }
                 if let Some(d) = c.description.as_deref().filter(|d| !d.trim().is_empty()) {
                     ui.add_space(6.0);
@@ -5406,5 +5432,52 @@ mod eq_preset_tests {
         for (name, _) in &crate::audio::eq::PRESETS {
             assert!(super::eq_preset_message(name).is_some(), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod collection_duration_tests {
+    use super::{collection_duration, length_line};
+    use crate::backend::Collection;
+
+    #[test]
+    fn a_playlist_s_count_shows_once_and_its_length_when_all_of_it_is_here() {
+        let tracks = vec![crate::model::Track::default(); 2];
+        let playlist = Collection { count: Some(300), tracks: tracks.clone(), ..Default::default() };
+        assert_eq!(length_line(&playlist, 256, false).trim(), "");
+        assert_eq!(length_line(&playlist, 256, true), "4 min, 16 sec");
+        // An album's byline has no count.
+        let album = Collection { is_album: true, tracks, ..Default::default() };
+        assert_eq!(length_line(&album, 256, true), "2 songs • 4 min, 16 sec");
+    }
+
+    #[test]
+    fn uses_seconds_and_minutes_below_an_hour() {
+        assert_eq!(collection_duration(39), "39 sec");
+        assert_eq!(collection_duration(60), "1 min");
+        assert_eq!(collection_duration(256), "4 min, 16 sec");
+    }
+
+    #[test]
+    fn uses_hours_and_minutes_without_seconds() {
+        assert_eq!(collection_duration(3_600), "1 hr");
+        assert_eq!(collection_duration(3_600 + 23 * 60 + 59), "1 hr, 23 min");
+    }
+
+    #[test]
+    fn stays_in_hours_and_minutes_from_a_day_up() {
+        assert_eq!(collection_duration(86_400), "24 hr");
+        assert_eq!(collection_duration(86_400 + 45 * 60), "24 hr, 45 min");
+        assert_eq!(collection_duration(86_400 + 3 * 3_600 + 59 * 60 + 59), "27 hr, 59 min");
+        assert_eq!(collection_duration(5 * 86_400 + 60), "120 hr, 1 min");
+    }
+
+    #[test]
+    fn edges_stay_in_the_smaller_unit() {
+        assert_eq!(collection_duration(0), "0 sec");
+        assert_eq!(collection_duration(59), "59 sec");
+        assert_eq!(collection_duration(3_599), "59 min, 59 sec");
+        assert_eq!(collection_duration(86_399), "23 hr, 59 min");
+        assert_eq!(collection_duration(86_400 + 59), "24 hr");
     }
 }
