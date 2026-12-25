@@ -6,3 +6,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change anything or open a pul
 - Text people see is American English ("color", "center"), through `tr!` and `locales/en-US/`.
 - One pull request, one change. Fill in the [pull request template](.github/pull_request_template.md).
 - Before you open it, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked` must pass. Then run the app and say what you tried. A build alone is not a check.
+- Every implementation gets its own commit, made once it's checked: one feature or fix, one commit. Commit what's pending before you start changing something else. Pushing is the owner's call.
