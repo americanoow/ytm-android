@@ -1435,8 +1435,9 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                                 }
                                 icon_at(ui, x.center(), icon::TRASH_2, 15.0, theme::lerp_color(theme::text_dim(), theme::text(), xh));
                                 // On the press, and one per press: the next row's button slides
-                                // under the held pointer.
-                                if pick(&xr) && !app.forget_held {
+                                // under the held pointer. A finger's is picked as it lets go, once
+                                // as it is, with the list held open since it touched.
+                                if pick(&xr) && (cfg!(target_os = "android") || !app.forget_held) {
                                     app.forget_held = true;
                                     // One still folding away is done.
                                     if let Some((t, _)) = app.forgetting.take() {
