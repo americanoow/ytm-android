@@ -218,6 +218,15 @@ pub enum ShelfKind {
     Songs { tracks: Vec<Track>, rows: usize },
 }
 
+/// A YouTube Music browse page: its id and the params that pick its part, as a shelf's
+/// More button carries them.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BrowseLink {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Shelf {
     pub title: String,
@@ -228,6 +237,9 @@ pub struct Shelf {
     /// title, which comes in the language asked for.
     #[serde(default)]
     pub own: bool,
+    /// The page the header's More button opens. Listen again's is its longer list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<BrowseLink>,
     pub kind: ShelfKind,
 }
 
@@ -247,7 +259,7 @@ mod quick_picks_tests {
 
     fn shelf(title: &str, songs: bool) -> Shelf {
         let kind = if songs { ShelfKind::Songs { tracks: vec![], rows: 4 } } else { ShelfKind::Cards(vec![]) };
-        Shelf { title: title.into(), strapline: None, strap_thumb: None, own: false, kind }
+        Shelf { title: title.into(), strapline: None, strap_thumb: None, own: false, more: None, kind }
     }
 
     #[test]

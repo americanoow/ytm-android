@@ -84,6 +84,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
             Page::Settings => {}
             Page::Transfer => super::transfer::page(app, ui, now),
             Page::Month => super::month::page(app, ui),
+            Page::ListenAgain(params) => listen_again(app, ui, params, now),
             Page::Jam => super::jam::page(app, ui),
         }
         ui.add_space(40.0 + insets[1]);
@@ -643,7 +644,10 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
                     continue;
                 }
                 let (strap, thumb) = if s.own { (None, None) } else { (s.strapline.as_deref(), s.strap_thumb.as_deref()) };
-                cards_shelf(ui, &app.liked, &mut app.actions, &id, title, strap, thumb, &cards);
+                // Listen again's More opens its whole list.
+                let link = s.more.as_ref().filter(|m| m.id == crate::ytm::LISTEN_AGAIN);
+                let more = (s.own || link.is_some()).then(|| Page::ListenAgain(link.and_then(|m| m.params.clone())));
+                cards_shelf(ui, &app.liked, &mut app.actions, &id, title, strap, thumb, &cards, more);
             }
             ShelfKind::Songs { tracks, rows: n } => {
                 let more = picks == Some(i) && !h.picks_loading && !h.picks_expanded;
@@ -665,11 +669,14 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
     }
 }
 
-/// Cards scrolling sideways under a shelf's title.
+/// Cards scrolling sideways under a shelf's title, with a More button that opens `more`.
 #[allow(clippy::too_many_arguments)]
-fn cards_shelf(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>, id: &str, title: &str, strap: Option<&str>, thumb: Option<&str>, cards: &[&Card]) {
+fn cards_shelf(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>, id: &str, title: &str, strap: Option<&str>, thumb: Option<&str>, cards: &[&Card], more: Option<Page>) {
     let g = arrive::group(ui, id);
-    let (l, r) = arrive::item(ui, g, 0, 10.0, |ui| shelf_header(ui, title, strap, thumb, Some(shelf_arrows(ui, id, false))));
+    let ((l, r), pressed) = arrive::item(ui, g, 0, 10.0, |ui| widgets::shelf_header_more(ui, title, strap, thumb, Some(shelf_arrows(ui, id, false)), more.is_some()));
+    if let Some(page) = more.filter(|_| pressed) {
+        acts.push(Action::Go(page));
+    }
     let nudge = r as i32 - l as i32;
     h_scroll(ui, id, nudge, cards.len(), CARD, 18.0, |ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
@@ -678,6 +685,56 @@ fn cards_shelf(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>, id:
             arrive::item(ui, g, 1 + i, 16.0, |ui| card(ui, c, CARD, is_liked, None, acts));
         }
     });
+}
+
+// ------------------------------------------------------------------ listen again
+
+/// Listen again's own page: every song, album and playlist to hear again, in a grid. The
+/// next page loads as the end comes near, until YouTube Music has no more.
+fn listen_again(app: &mut App, ui: &mut Ui, params: &Option<String>, now: f64) {
+    page_title(ui, crate::tr!("nav-listen-again"));
+    if !app.logged_in {
+        sign_in_prompt(app, ui);
+        return;
+    }
+    if app.listen_again.as_ref().is_none_or(|l| &l.params != params) {
+        placeholder(app, ui, now, 3, CARD);
+        return;
+    }
+    ui.add_space(14.0);
+    let rows = Rows::new(app, now);
+    let Some(l) = &app.listen_again else { return };
+    let cards: Vec<&Card> = l.cards.iter().filter(|c| !matches!(&c.target, Target::Song(t) if !rows.shows(t))).collect();
+    if cards.is_empty() && l.continuation.is_none() {
+        ui.add_space(20.0);
+        ui.label(RichText::new(crate::tr!("nav-empty")).color(theme::text_dim()));
+    }
+    let g = arrive::group(ui, "listen-again");
+    let acts = &mut app.actions;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
+        for (i, c) in cards.iter().enumerate() {
+            let is_liked = matches!(&c.target, Target::Song(t) if app.liked.contains(&t.id));
+            arrive::item(ui, g, i, 16.0, |ui| card(ui, c, CARD, is_liked, None, acts));
+        }
+    });
+    // While there's another page, cards still to come end the list; the next page is
+    // asked for once they're less than a screen away, one page at a time.
+    let mut load = false;
+    if l.continuation.is_some() {
+        let top = ui.cursor().top();
+        widgets::skeleton(ui, now, 1, CARD);
+        let near = Rect::from_x_y_ranges(ui.max_rect().x_range(), top - 600.0..=ui.cursor().top());
+        load = !l.loading_more && ui.is_rect_visible(near);
+    }
+    if load
+        && let Some(l) = &mut app.listen_again
+        && let Some(token) = l.continuation.clone()
+    {
+        l.loading_more = true;
+        l.used.insert(token.clone());
+        app.backend.request(crate::backend::Req::ListenAgainMore(token));
+    }
 }
 
 // ------------------------------------------------------------------ explore
@@ -848,7 +905,7 @@ fn mood(app: &mut App, ui: &mut Ui, params: &str, now: f64) {
             ShelfKind::Cards(cards) => {
                 let cards: Vec<&Card> = cards.iter().filter(|c| !matches!(&c.target, Target::Song(t) if !rows.shows(t))).collect();
                 if !cards.is_empty() {
-                    cards_shelf(ui, &app.liked, &mut app.actions, &id, &s.title, s.strapline.as_deref(), s.strap_thumb.as_deref(), &cards);
+                    cards_shelf(ui, &app.liked, &mut app.actions, &id, &s.title, s.strapline.as_deref(), s.strap_thumb.as_deref(), &cards, None);
                 }
             }
             ShelfKind::Songs { tracks, rows: n } => {
@@ -1736,12 +1793,12 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         }
     }
     if !videos.is_empty() {
-        cards_shelf(ui, &app.liked, acts, &format!("a-videos-{id}"), crate::tr!("nav-videos"), None, None, &videos);
+        cards_shelf(ui, &app.liked, acts, &format!("a-videos-{id}"), crate::tr!("nav-videos"), None, None, &videos, None);
     }
     // Their songs you've saved, less those hidden as explicit.
     let library: Vec<&Card> = a.library.iter().filter(|c| !matches!(&c.target, Target::Song(t) if !rows.shows(t))).collect();
     if !library.is_empty() {
-        cards_shelf(ui, &app.liked, acts, &format!("a-lib-{id}"), crate::tr!("nav-from-library"), None, None, &library);
+        cards_shelf(ui, &app.liked, acts, &format!("a-lib-{id}"), crate::tr!("nav-from-library"), None, None, &library, None);
         // The shelf's songs as one queue: the cards only play one each.
         let songs: Vec<Track> = library.iter().filter_map(|c| if let Target::Song(t) = &c.target { Some(t.clone()) } else { None }).collect();
         if !songs.is_empty() {
@@ -1798,12 +1855,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     ui.add_space(12.0);
     // Downloads are on this computer; the rest is the account's.
     if !app.logged_in && tab != LibTab::Downloads {
-        ui.add_space(10.0);
-        widgets::note(ui, crate::tr!("nav-library-sign-in"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
-        ui.add_space(12.0);
-        if pill(ui, sign_in_label(), Some(icon::CIRCLE_USER), true).clicked() {
-            app.start_sign_in(ui.ctx());
-        }
+        sign_in_prompt(app, ui);
         return;
     }
     // `pinned`: on Library › Playlists, where playlists are pinned.
@@ -4082,6 +4134,16 @@ fn settings_shortcuts(ui: &mut Ui) {
             }
         }
     });
+}
+
+/// A page that needs the account: why, and the button to sign in.
+fn sign_in_prompt(app: &mut App, ui: &mut Ui) {
+    ui.add_space(10.0);
+    widgets::note(ui, crate::tr!("nav-library-sign-in"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
+    ui.add_space(12.0);
+    if pill(ui, sign_in_label(), Some(icon::CIRCLE_USER), true).clicked() {
+        app.start_sign_in(ui.ctx());
+    }
 }
 
 /// What the sign-in button says. Android has no Google window to open: it asks for a

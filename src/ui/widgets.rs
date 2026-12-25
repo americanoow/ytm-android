@@ -2354,7 +2354,13 @@ fn checkbox(ui: &Ui, c: Pos2, on: bool) {
 /// place under the pointer; with neither, both are hidden.
 /// Returns (scroll left, scroll right) clicks.
 pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: Option<&str>, arrows: Option<(bool, bool)>) -> (bool, bool) {
+    shelf_header_more(ui, title, strap, strap_thumb, arrows, false).0
+}
+
+/// `shelf_header`, with a More button at its end when `more`: whether that was pressed.
+pub fn shelf_header_more(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: Option<&str>, arrows: Option<(bool, bool)>, more: bool) -> ((bool, bool), bool) {
     let mut res = (false, false);
+    let mut pressed = false;
     let look = &crate::preset::active().app;
     // A finger swipes the shelf: arrows would only take room from its title.
     let touch = super::form::metrics(ui.ctx());
@@ -2373,14 +2379,22 @@ pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: 
             ui.add_space(4.0);
         }
         ui.vertical(|ui| {
+            if more {
+                // Its room at the end, which a long title would take.
+                ui.set_max_width((ui.available_width() - 96.0).max(80.0));
+            }
             if let Some(s) = strap {
                 ui.label(egui::RichText::new(s.to_uppercase()).font(theme::semibold(12.0)).color(theme::with_alpha(theme::text_dim(), look.strap_alpha)));
             }
             let title = egui::Label::new(egui::RichText::new(title).font(theme::weighted(look.heading_weight, heading)).extra_letter_spacing(look.heading_tracking_em * heading).color(theme::text()));
             ui.add(if touch.is_some() { title.wrap() } else { title });
         });
-        if let Some((left, right)) = arrows {
+        if more || arrows.is_some() {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if more {
+                    pressed = chip(ui, crate::tr!("player-more"), false).clicked();
+                }
+                let Some((left, right)) = arrows else { return };
                 if !left && !right {
                     // They keep their room, or the page would shift as they come and go.
                     ui.set_invisible();
@@ -2393,7 +2407,7 @@ pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: 
         }
     });
     ui.add_space(12.0);
-    res
+    (res, pressed)
 }
 
 /// Aligned starts for complete viewport pages, with a full final page.

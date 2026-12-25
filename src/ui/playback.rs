@@ -1012,11 +1012,15 @@ impl App {
         self.search = None;
         self.scoped.clear();
         self.mood = None;
+        self.listen_again = None;
         self.lists.outdate();
         self.home_mood = false;
         self.backend.request(Req::Home(None));
         if self.logged_in {
             self.backend.request(Req::Library);
+        }
+        if matches!(self.page, super::Page::ListenAgain(_)) {
+            self.refresh();
         }
     }
 

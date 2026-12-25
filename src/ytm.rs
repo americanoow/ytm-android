@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use crate::backend::{ArtistPage, ArtistReleaseLoad, ArtistReleasePage, ArtistReleaseShelf, ArtistReleaseSource, Collection};
-use crate::model::{Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track};
+use crate::model::{BrowseLink, Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track};
 use crate::ytmapi::Api;
 
 pub struct HomePage {
@@ -84,6 +84,60 @@ pub async fn home_more(api: &Api, token: &str, auth: bool) -> anyhow::Result<Hom
     let v = api.call("browse", json!({ "continuation": token }), auth).await?;
     let sec = &v["continuationContents"]["sectionListContinuation"];
     Ok(HomePage { chips: vec![], shelves: shelves(&sec["contents"]), continuation: continuation(sec) })
+}
+
+// --------------------------------------------------------------- listen again
+
+/// The page the Listen again shelf's More button opens, whatever its title's language.
+pub const LISTEN_AGAIN: &str = "FEmusic_listen_again";
+
+/// Listen again's own page: the longer list of songs, albums and playlists its Home shelf's
+/// More button opens, a page at a time.
+pub struct ListenAgainPage {
+    pub cards: Vec<Card>,
+    pub continuation: Option<String>,
+}
+
+/// Listen again's first page. `params`: the ones its More link carries, if any.
+pub async fn listen_again(api: &Api, params: Option<&str>, auth: bool) -> anyhow::Result<ListenAgainPage> {
+    let mut body = json!({ "browseId": LISTEN_AGAIN });
+    if let Some(params) = params {
+        body["params"] = json!(params);
+    }
+    parse_listen_again(&api.call("browse", body, auth).await?)
+}
+
+/// The page after `token` of Listen again's own page.
+pub async fn listen_again_more(api: &Api, token: &str, auth: bool) -> anyhow::Result<ListenAgainPage> {
+    let v = api.call("browse", json!({ "continuation": token }), auth).await?;
+    let (items, continuation) = grid_continuation_items(&v).unwrap_or_default();
+    Ok(ListenAgainPage { cards: listen_again_cards(items), continuation })
+}
+
+/// Listen again's list is one grid of cards (songs, albums and playlists) in the page's
+/// section list, or a carousel like its Home shelf. Its next page is the grid's
+/// continuation. A page in neither form is an error, not an empty list.
+fn parse_listen_again(v: &Value) -> anyhow::Result<ListenAgainPage> {
+    let sections = arr(&v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]["contents"]);
+    let mut page = ListenAgainPage { cards: Vec::new(), continuation: None };
+    let mut empty = false;
+    // A section can be wrapped, as the note on an empty page is.
+    for s in sections.iter().flat_map(|s| std::iter::once(s).chain(arr(&s["itemSectionRenderer"]["contents"]))) {
+        empty |= !s["messageRenderer"].is_null();
+        for (grid, items) in [("gridRenderer", "items"), ("musicCarouselShelfRenderer", "contents")] {
+            let Some(items) = s[grid][items].as_array() else { continue };
+            empty |= items.is_empty();
+            page.cards.extend(listen_again_cards(items));
+            page.continuation = page.continuation.or_else(|| continuation(&s[grid])).or_else(|| item_token(items));
+        }
+    }
+    anyhow::ensure!(empty || !page.cards.is_empty() || page.continuation.is_some(), "Listen again came in a form that can't be read");
+    Ok(page)
+}
+
+/// Listen again's cards.
+fn listen_again_cards(items: &[Value]) -> Vec<Card> {
+    items.iter().filter_map(|i| two_row(&i["musicTwoRowItemRenderer"])).collect()
 }
 
 // --------------------------------------------------------------- moods & genres
@@ -2426,6 +2480,8 @@ fn shelf(s: &Value) -> Option<Shelf> {
     let strapline = text(&h["strapline"]);
     let strap_thumb = thumbs(&h["thumbnail"]["musicThumbnailRenderer"]).into_iter().next().map(|t| t.url);
     let own = page_type(&h["thumbnail"]["musicThumbnailRenderer"]["onTap"]) == Some("MUSIC_PAGE_TYPE_USER_CHANNEL");
+    let more = browse_link(&h["moreContentButton"]["buttonRenderer"]["navigationEndpoint"])
+        .or_else(|| browse_link(&h["title"]["runs"][0]["navigationEndpoint"]));
     let items: Vec<&Value> = arr(&r["contents"]).iter().filter(|i| !is_video(i)).collect();
     let kind = if podcasts() && items.iter().any(|i| !i["musicMultiRowListItemRenderer"].is_null()) {
         let tracks: Vec<Track> = items.iter().filter_map(|i| episode(&i["musicMultiRowListItemRenderer"])).collect();
@@ -2442,8 +2498,16 @@ fn shelf(s: &Value) -> Option<Shelf> {
         ShelfKind::Cards(c) => c.is_empty(),
         ShelfKind::Songs { tracks, .. } => tracks.is_empty(),
     };
-    (!empty).then_some(Shelf { title, strapline, strap_thumb, own, kind })
+    (!empty).then_some(Shelf { title, strapline, strap_thumb, own, more, kind })
 }
+
+/// The browse page a navigation endpoint opens, when it opens one.
+fn browse_link(nav: &Value) -> Option<BrowseLink> {
+    let browse = &nav["browseEndpoint"];
+    let id = browse["browseId"].as_str().filter(|id| !id.is_empty())?;
+    Some(BrowseLink { id: id.to_owned(), params: browse["params"].as_str().filter(|p| !p.is_empty()).map(str::to_owned) })
+}
+
 
 /// The album a menu's Go to album opens: a song card's only mention of its album.
 fn menu_album(menu: &Value) -> Option<String> {
@@ -4125,6 +4189,57 @@ mod tests {
         let channel = json!({"browseEndpoint": {"browseId": "UCme", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"}}}});
         assert!(shelf(&shelf_with(channel)).unwrap().own);
         assert!(!shelf(&shelf_with(Value::Null)).unwrap().own);
+    }
+
+    #[test]
+    fn a_shelf_keeps_the_page_its_more_button_opens() {
+        let card = json!({"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "Mellow"}]}, "navigationEndpoint": {"browseEndpoint": {"browseId": "VLRDCLAK5uy_x",
+            "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_PLAYLIST"}}}}}});
+        let shelf_with = |header: Value| json!({"musicCarouselShelfRenderer": {"header": {"musicCarouselShelfBasicHeaderRenderer": header}, "contents": [card.clone()]}});
+        let more = json!({"title": {"runs": [{"text": "Listen again"}]},
+            "moreContentButton": {"buttonRenderer": {"navigationEndpoint": {"browseEndpoint": {"browseId": "FEmusic_listen_again", "params": "ggMCCAI%3D"}}}}});
+        assert_eq!(
+            shelf(&shelf_with(more)).unwrap().more,
+            Some(BrowseLink { id: "FEmusic_listen_again".into(), params: Some("ggMCCAI%3D".into()) })
+        );
+        // Without a More button, the title's link is kept instead.
+        let linked = json!({"title": {"runs": [{"text": "Listen again",
+            "navigationEndpoint": {"browseEndpoint": {"browseId": "FEmusic_listen_again"}}}]}});
+        assert_eq!(shelf(&shelf_with(linked)).unwrap().more, Some(BrowseLink { id: "FEmusic_listen_again".into(), params: None }));
+        // One that only plays the shelf opens no page.
+        let play = json!({"title": {"runs": [{"text": "Quick picks"}]},
+            "moreContentButton": {"buttonRenderer": {"navigationEndpoint": {"watchEndpoint": {"videoId": "abc"}}}}});
+        assert_eq!(shelf(&shelf_with(play)).unwrap().more, None);
+    }
+
+    #[test]
+    fn listen_again_page_reads_its_grid_and_its_next_page() {
+        let playlist = json!({"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "Mellow"}]},
+            "navigationEndpoint": {"browseEndpoint": {"browseId": "VLRDCLAK5uy_x", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_PLAYLIST"}}}}}});
+        let song = json!({"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "Song One"}]},
+            "navigationEndpoint": {"watchEndpoint": {"videoId": "abc123", "watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}}}}}});
+        let page = json!({"contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [
+            {"gridRenderer": {"items": [playlist, song], "continuations": [{"nextContinuationData": {"continuation": "page-2"}}]}}
+        ]}}}}]}}});
+        let parsed = parse_listen_again(&page).unwrap();
+        assert_eq!(parsed.cards.len(), 2);
+        assert_eq!(parsed.cards[0].target, Target::Playlist("RDCLAK5uy_x".into()));
+        assert!(matches!(&parsed.cards[1].target, Target::Song(t) if t.id == "abc123"));
+        assert_eq!(parsed.continuation.as_deref(), Some("page-2"));
+        // A page with no more to list has no token.
+        let last = json!({"contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [{"gridRenderer": {"items": []}}]}}}}]}}});
+        let parsed = parse_listen_again(&last).unwrap();
+        assert!(parsed.cards.is_empty() && parsed.continuation.is_none());
+    }
+
+    #[test]
+    fn a_listen_again_page_that_cant_be_read_isnt_an_empty_one() {
+        let page = |section: Value| json!({"contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [section]}}}}]}}});
+        let note = parse_listen_again(&page(json!({"itemSectionRenderer": {"contents": [{"messageRenderer": {}}]}}))).unwrap();
+        assert!(note.cards.is_empty());
+        assert!(parse_listen_again(&page(json!({"newRenderer": {}}))).is_err());
+        assert!(parse_listen_again(&page(json!({"gridRenderer": {"items": [{"newCard": {}}]}}))).is_err());
+        assert!(parse_listen_again(&json!({})).is_err());
     }
 
     #[test]
