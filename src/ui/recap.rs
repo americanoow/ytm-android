@@ -138,6 +138,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     refresh(app, ui.ctx());
     let stats = app.recap.stats();
     let accent = tint(app.accent_color(), app.recap.ambient.accent);
+    // The page's own width, whatever a line of the header takes.
+    let w = ui.available_width();
 
     header(app, ui, stats.as_deref());
     // The stats for something else than asked: shown faded until the new ones come.
@@ -159,7 +161,11 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         empty(app, ui, &s);
         return;
     }
-    overview(app, ui, &s, accent);
+    let gap = ui.spacing().item_spacing.x;
+    column(ui, w, |ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        overview(app, ui, &s, accent);
+    });
 }
 
 /// The page's accent, or while that has no color to speak of (white and gray themes and
@@ -190,7 +196,7 @@ fn header(app: &mut App, ui: &mut Ui, s: Option<&Stats>) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| periods(ui, app, &mut Period::ALL.into_iter().rev()));
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         if let Some(s) = s.filter(|s| !s.is_empty()) {
             ui.label(egui::RichText::new(cards::date_range(s.first_day, s.last_day)).font(theme::regular(14.0)).color(theme::text_dim()));
