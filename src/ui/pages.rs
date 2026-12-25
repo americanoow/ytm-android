@@ -3728,7 +3728,7 @@ fn hidden_list(ui: &mut Ui, title: &str, none: &str, labels: &[&str]) -> Option<
             }
             let w = ui.available_width();
             let base = widgets::ui_base();
-            let g = widgets::galley_based(ui, text, theme::regular(13.0), theme::text_dim(), w, base);
+            let g = widgets::galley_wrapped_based(ui, text, theme::regular(13.0), theme::text_dim(), w, 4, base);
             let (rect, _) = ui.allocate_exact_size(vec2(w, (g.size().y + 26.0).max(58.0)), Sense::hover());
             let x = if base.is_some() { rect.right() - g.size().x } else { rect.left() };
             ui.painter().galley(pos2(x, rect.center().y - g.size().y / 2.0), g, theme::text_dim());

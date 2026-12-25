@@ -315,7 +315,12 @@ impl App {
                 crate::android::call_with_strings("shareStory", &[&t.title, &t.artist_line(), &cover, &share_url(&Target::Song(t.clone()))]);
             }
             // A hidden song staged to follow gapless is dropped (`sync_staged`).
-            Action::Hide(t, hide) => self.change_hidden(|h| h.set_song(&t, hide)),
+            Action::Hide(t, hide) => {
+                self.change_hidden(|h| h.set_song(&t, hide));
+                if hide {
+                    self.toast(crate::tr!("status-song-hidden", title = t.title.as_str()));
+                }
+            }
             Action::HideArtist { ids, name, hide } => {
                 self.change_hidden(|h| h.set_artist(&ids, &name, hide));
                 if hide {

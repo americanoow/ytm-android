@@ -1975,6 +1975,8 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     let hovered = pointer_on(&base) && ui.ctx().dragged_id().is_none();
     let like_on_hover = !o.pick && o.selected.is_none();
     let (rating, show_rating, dimmed) = super::ratings::row(ui, t, o.liked, hovered && like_on_hover);
+    // A hidden song stays in lists, to be unhidden from its menu, but won't play in turn.
+    let dimmed = dimmed || song_hidden(ui.ctx(), &t.id);
     let rating = rating.filter(|r| show_rating && (*r != SongRating::Indifferent || like_on_hover));
     let opacity = if dimmed { 0.58 } else { 1.0 };
     // A phone has the time under the title, and the room at the end for the queue's ×.

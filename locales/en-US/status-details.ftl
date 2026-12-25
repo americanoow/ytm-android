@@ -18,6 +18,7 @@ status-playlist-move-failed = YouTube Music didn't take that move
 status-library-saved = Saved to library
 status-library-removed = Removed from library
 status-artist-hidden = { $name } is hidden. Bring them back in Settings › Content & ratings.
+status-song-hidden = “{ $title }” is hidden: the queue skips it. Bring it back from its menu.
 status-unsubscribed = Unsubscribed
 status-subscribe-failed = Couldn't subscribe
 status-unsubscribe-failed = Couldn't unsubscribe
