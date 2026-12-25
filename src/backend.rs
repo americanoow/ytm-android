@@ -3078,7 +3078,11 @@ impl Backend {
                 }
             }
             anyhow::ensure!(!self.refused(video_id, Source::IosProducer), "{}", crate::tr!("backend-stream-refused"));
-            return Ok((Source::IosProducer, self.resolve_from(Source::IosProducer, video_id, Want::Aac, cancel).await?));
+            return match self.resolve_from(Source::IosProducer, video_id, Want::Aac, cancel).await {
+                Ok(s) => Ok((Source::IosProducer, s)),
+                Err(e) if connection_refused(&e) => Err(ConnectionRefused { signed_out: self.api.account().is_none() }.into()),
+                Err(e) => Err(e),
+            };
         }
         match self.resolve_from(Source::VisionOs, video_id, want, cancel).await {
             Ok(s) => Ok((Source::VisionOs, s)),
