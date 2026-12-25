@@ -2461,13 +2461,18 @@ pub(super) fn heard_action_icons(app: &mut App, ui: &mut Ui, track: &crate::mode
 }
 
 /// The sleep timer on one row, with what's left on it; the choices open beside the menu.
-fn sleep_row(app: &mut App, ui: &mut Ui) {
-    let minutes = |m: u64| crate::tr!("player-sleep-minutes", minutes = m);
-    let left = match app.sleep {
+/// The sleep timer as set: off, at the song's end, or the minutes left.
+pub(super) fn sleep_left(app: &App) -> String {
+    match app.sleep {
         None => crate::tr!("player-sleep-off").to_owned(),
         Some(Sleep::SongEnd) => crate::tr!("player-sleep-song-end").to_owned(),
-        Some(Sleep::At(at)) => minutes(at.saturating_duration_since(Instant::now()).as_secs().div_ceil(60)),
-    };
+        Some(Sleep::At(at)) => crate::tr!("player-sleep-minutes", minutes = at.saturating_duration_since(Instant::now()).as_secs().div_ceil(60)),
+    }
+}
+
+fn sleep_row(app: &mut App, ui: &mut Ui) {
+    let minutes = |m: u64| crate::tr!("player-sleep-minutes", minutes = m);
+    let left = sleep_left(app);
     let mut pick = None;
     submenu_row(ui, crate::tr!("player-sleep-timer"), &left, None, None, true, |ui| {
         widgets::menu_body(ui, 200.0);

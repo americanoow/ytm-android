@@ -286,6 +286,11 @@ fn seek(app: &mut App, ui: &mut Ui, r: Rect, track: &crate::model::Track) {
     let y = hit.bottom() + 2.0;
     widgets::time_at(ui, pos2(r.left(), y), Align2::LEFT_CENTER, &fmt_time(pos as u32), theme::regular(13.0), DIM);
     widgets::time_at(ui, pos2(r.right(), y), Align2::RIGHT_CENTER, &fmt_end(pos, total, app.time_left), theme::regular(13.0), DIM);
+    // What's left of the sleep timer, while one is set.
+    if app.sleep.is_some() {
+        let text = format!("{} · {}", crate::tr!("player-sleep-timer"), nowplaying::sleep_left(app));
+        ui.painter().text(pos2(r.center().x, y), Align2::CENTER_CENTER, text, theme::regular(13.0), DIM);
+    }
 }
 
 /// Shuffle, previous, play, next and repeat.
