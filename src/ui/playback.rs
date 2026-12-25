@@ -764,7 +764,7 @@ impl App {
         // The song playing may have changed since the last frame.
         self.sync_song_sound();
         let speed = Arc::<crate::audio::tempo::Speed>::default();
-        self.staged_tempo(&track, video.as_ref()).put_in(&speed);
+        self.staged_tempo(&track, None).put_in(&speed);
         let song_of = self.song_of(&track);
         let generation = self.alloc_generation();
         let fallback_duration_ms = track.duration.map_or(0, |d| d as u64 * 1000);
