@@ -38,6 +38,8 @@ mod playback;
 mod praise;
 mod queue;
 mod ratings;
+mod recap;
+mod recap_words;
 mod responses;
 mod resume;
 mod row_drag;
@@ -99,6 +101,8 @@ pub enum Page {
     Jam,
     /// The month's top five artists and songs, from Last.fm or ListenBrainz.
     Month,
+    /// Recap: listening stats from the history on this device.
+    Recap,
     /// Listen again's own page: its longer list, by the browse params its More link carried.
     ListenAgain(Option<String>),
 }
@@ -696,6 +700,8 @@ pub struct App {
     /// Settings › Storage › Keep listening history, and the history itself.
     listening_on: bool,
     listening: crate::history::History,
+    /// The Recap page.
+    recap: recap::Recap,
     /// Settings › Playback › Find speakers on your network, which network speakers need.
     local_network: bool,
     backup_prompt: BackupPrompt,
@@ -1134,6 +1140,7 @@ impl App {
         backend.set_music_premium(music_premium);
         // On unless turned off: it stays on this computer. Test instances keep nothing.
         let listening_on = get("listening_history").is_none_or(|v| v == "1");
+        let recap = recap::Recap::new(backend.data_dir());
         let listening = crate::history::History::start(backend.data_dir(), audio.status.clone(), listening_on && crate::backend::reports_plays());
         let hide_explicit = get("hide_explicit").is_some_and(|v| v == "1");
         crate::listenbrainz::init(backend.data_dir());
@@ -1293,6 +1300,7 @@ impl App {
             music_premium,
             listening_on,
             listening,
+            recap,
             local_network: get("local_network").is_some_and(|v| v == "1"),
             backup_prompt: BackupPrompt::default(),
             reveal_backup_setting: false,
@@ -1550,6 +1558,7 @@ impl App {
             Ok("settings") => app.go(Page::Settings),
             Ok("transfer") => app.go(Page::Transfer),
             Ok("jam") => app.go(Page::Jam),
+            Ok("recap") => app.go(Page::Recap),
             Ok(p) if p.starts_with("album:") => app.go(Page::Album(p[6..].to_owned())),
             Ok(p) if p.starts_with("mood:") => app.go(Page::Mood(p[5..].to_owned())),
             Ok(p) if p.starts_with("artist:") => app.go(Page::Artist(p[7..].to_owned())),

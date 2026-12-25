@@ -117,6 +117,28 @@ fn decimal_in(language: &str, n: &str) -> String {
     if matches!(language, "de" | "es" | "fr" | "id" | "it" | "nl" | "pl" | "pt" | "ru" | "tr" | "uk" | "vi") { n.replace('.', ",") } else { n.to_owned() }
 }
 
+/// `n` written in full as this run's language does: "2,764", "2.764".
+pub fn grouped(n: u64) -> String {
+    grouped_in(active().lang.language.as_str(), n)
+}
+
+fn grouped_in(language: &str, n: u64) -> String {
+    let mark = match language {
+        "de" | "es" | "id" | "it" | "nl" | "pt" | "tr" | "vi" => '.',
+        "fr" | "pl" | "ru" | "uk" => '\u{a0}',
+        _ => ',',
+    };
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(mark);
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Of [`LANGUAGES`]: `picked`, else the first of the system's languages offered (its
 /// region's own if there is one, else the same language's), else English.
 fn choose(picked: Option<&str>, system: &[String]) -> &'static str {
@@ -378,6 +400,14 @@ mod tests {
         assert_eq!(decimal_in("en", "1.5"), "1.5");
         assert_eq!(decimal_in("ja", "1.5"), "1.5");
         assert_eq!(decimal_in("de", "12"), "12");
+    }
+
+    #[test]
+    fn thousands_are_grouped_as_the_language_does() {
+        assert_eq!(grouped_in("en", 999), "999");
+        assert_eq!(grouped_in("en", 6_950_622), "6,950,622");
+        assert_eq!(grouped_in("pt", 2_764), "2.764");
+        assert_eq!(grouped_in("fr", 12_000), "12\u{a0}000");
     }
 
     #[test]

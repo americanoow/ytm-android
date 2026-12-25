@@ -53,6 +53,7 @@ mod node;
 mod notify;
 mod opus;
 mod preset;
+mod recap;
 mod recognize;
 mod remote;
 mod shader;

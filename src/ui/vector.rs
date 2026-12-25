@@ -383,6 +383,9 @@ pub fn pencil(ui: &Ui, center: Pos2, size: f32, color: Color32) {
 /// told apart from the equalizer's upright sliders.
 pub const SLIDERS_HORIZONTAL: &str = "M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4";
 
+/// Lucide's chart-no-axes-column (ISC): the Recap's.
+pub const CHART: &str = "M18 20V10M12 20V4M6 20v-6";
+
 /// A Lucide icon (ISC) the icon font hasn't got, by its path data, stroked as the font's are.
 pub fn lucide(ui: &Ui, d: &'static str, center: Pos2, size: f32, color: Color32) {
     use std::collections::HashMap;

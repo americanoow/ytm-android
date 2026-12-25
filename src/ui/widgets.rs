@@ -425,6 +425,10 @@ pub fn icon_at(ui: &Ui, center: Pos2, glyph: char, size: f32, color: Color32) {
     if !crate::preset::active().app.icons.is_empty() && super::vector::name_of(glyph).is_some_and(|name| super::vector::paint(ui, name, center, size * 1.1, color)) {
         return;
     }
+    if glyph == theme::icon::CHART {
+        super::vector::lucide(ui, super::vector::CHART, center, size, color);
+        return;
+    }
     // The same sharp heart a liked song shows, not the font's: menus show both (#505).
     if glyph == theme::icon::HEART {
         heart(ui, center, size, 0.0, color, color);
@@ -571,6 +575,11 @@ pub fn contrast(bg: Color32) -> Color32 {
 /// Rounded pill button. `primary` = white with dark text (YouTube Music's Play button).
 pub fn pill(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Response {
     pill_button(ui, label, glyph, primary, true, None).0
+}
+
+/// How wide `pill` draws this label, for centering a row of them.
+pub fn pill_width(ui: &Ui, label: &str, glyph: Option<char>) -> f32 {
+    galley(ui, label, theme::semibold(14.0), Color32::PLACEHOLDER, f32::INFINITY).size().x + if glyph.is_some() { 24.0 } else { 0.0 } + 36.0
 }
 
 pub(super) fn unlike_pill(ui: &mut Ui, label: &str, wide: bool, target: egui::Id) -> bool {
@@ -1012,6 +1021,15 @@ fn cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], song: Option<&Track>, tint:
         egui::Image::from_texture(texture).uv(fill_uv(uv, rect.size())).tint(tint).paint_at(ui, rect);
     } else if let (Some(t), Some(url)) = (thumb, url) {
         paint_remote(ui, &url, rect, 0.0, fill_uv(t.square_uv(), rect.size()), tint);
+    }
+}
+
+/// The middle of the cover at `url` filling `rect`, whatever its shape, fetched `px` wide:
+/// rects of different sizes showing one cover share the picture.
+pub fn paint_cover_slice(ui: &Ui, url: &str, rect: Rect, radius: f32, px: u32, tint: Color32) {
+    if !crate::covers::hidden() {
+        let square = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        remote_shown(ui, &crate::model::sized(url, px), rect, radius, fill_uv(square, rect.size()), tint);
     }
 }
 
@@ -1852,6 +1870,9 @@ pub struct RowOpts {
     /// Leave room for a plays column, whether or not this song has a count: set for a
     /// whole list, so its album and plays columns line up from row to row.
     pub plays_col: bool,
+    /// A count shown in place of the song's own. For the row only: it doesn't travel with
+    /// the song to the queue or a jam, as `Track::plays` does.
+    pub plays: Option<u64>,
     pub current: bool,
     pub playing: bool,
     pub accent: Color32,
@@ -2050,7 +2071,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         (true, false, true) => (avail * 0.78, Some(x + avail * 0.82), None),
         _ => (avail, None, None),
     };
-    let plays = t.plays.map(|n| crate::tr!("status-plays", count = n, shown = crate::i18n::decimal(&crate::backend::compact(n))));
+    let plays = o.plays.or(t.plays).map(|n| crate::tr!("status-plays", count = n, shown = crate::i18n::decimal(&crate::backend::compact(n))));
     let title_col = if dimmed { theme::with_alpha(theme::text_dim(), opacity) } else if o.current { o.accent } else { theme::text() };
     let sub = match (album_row, &plays, plays_x) {
         (true, Some(p), None) => Some(p.clone()),

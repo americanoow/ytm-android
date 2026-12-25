@@ -88,6 +88,9 @@ fn account(app: &mut App, ui: &mut Ui, r: Rect, ready_update: Option<&str>) {
         if menu_action(ui, Some(icon::USERS), crate::tr!("nav-listen-together")) {
             app.actions.push(Action::Go(Page::Jam));
         }
+        if menu_action(ui, Some(icon::CHART), crate::tr!("nav-recap")) {
+            app.actions.push(Action::Go(Page::Recap));
+        }
         if menu_action(ui, Some(icon::SPARKLES), crate::tr!("month-menu")) {
             app.actions.push(Action::Go(Page::Month));
         }
