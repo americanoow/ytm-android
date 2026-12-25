@@ -1420,16 +1420,16 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
             return;
         }
         let w = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(vec2(w, 78.0), Sense::hover());
+        let intro = crate::tr!("transfer-intro");
+        // As many rows as it takes on a phone, where they're short.
+        let g = widgets::galley_wrapped(ui, intro, theme::regular(12.5), theme::text_dim(), w - 60.0 - 120.0, if super::mobile::sheet::phone(ui.ctx()) { 8 } else { 2 });
+        let (rect, _) = ui.allocate_exact_size(vec2(w, 78.0_f32.max(g.size().y + 46.0)), Sense::hover());
         let b = Rect::from_min_size(pos2(rect.left(), rect.center().y - 22.0), vec2(44.0, 44.0));
         badge(ui, b);
         let x = b.right() + 16.0;
-        let tw = rect.right() - x - 120.0;
-        ui.painter().text(pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, crate::tr!("transfer-title"), theme::semibold(14.5), theme::text());
-        let intro = crate::tr!("transfer-intro");
-        let g = widgets::galley_wrapped(ui, intro, theme::regular(12.5), theme::text_dim(), tw, 2);
-        let pos = pos2(x, rect.center().y + 2.0);
-        widgets::galley_tipped(ui, pos, g, theme::text_dim(), intro);
+        let top = rect.center().y - (g.size().y + 20.0) / 2.0;
+        ui.painter().text(pos2(x, top + 7.0), Align2::LEFT_CENTER, crate::tr!("transfer-title"), theme::semibold(14.5), theme::text());
+        widgets::galley_tipped(ui, pos2(x, top + 20.0), g, theme::text_dim(), intro);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
         open = pill(&mut child, crate::tr!("settings-open"), None, true).clicked();
         super::pages::divider(ui);

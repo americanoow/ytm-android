@@ -1975,7 +1975,8 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         app.actions.push(Action::Shuffle(songs.clone()));
                     }
                 }
-                if pill(ui, crate::tr!("nav-open-folder"), Some(icon::FOLDER_OPEN), false).clicked() {
+                // On Android it's the app's own, which no other app can look into.
+                if !cfg!(target_os = "android") && pill(ui, crate::tr!("nav-open-folder"), Some(icon::FOLDER_OPEN), false).clicked() {
                     crate::downloads::open_folder();
                 }
                 if !songs.is_empty() {
@@ -2703,7 +2704,7 @@ fn settings_search(app: &mut App, ui: &mut Ui) {
             app.settings_query.clear();
             edit.request_focus();
         }
-    } else if !edit.has_focus() {
+    } else if !edit.has_focus() && !cfg!(target_os = "android") {
         // `/` goes to the search box, as on the web.
         let key = Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), vec2(18.0, 18.0));
         ui.painter().rect_stroke(key, 4.0, egui::Stroke::new(1.0, theme::glass(0.16)), egui::StrokeKind::Inside);
@@ -2923,7 +2924,7 @@ fn settings_content(app: &mut App, ui: &mut Ui) {
         let ratings = &mut app.rating_settings;
         for (i, (title, description, value)) in [
             (tr!("settings-ratings-player-button"), tr!("settings-ratings-player-button-desc"), &mut ratings.player_button),
-            (tr!("settings-ratings-list-icons"), tr!("settings-ratings-list-icons-desc"), &mut ratings.list_icons),
+            (tr!("settings-ratings-list-icons"), if cfg!(target_os = "android") { tr!("settings-ratings-list-icons-desc-android") } else { tr!("settings-ratings-list-icons-desc") }, &mut ratings.list_icons),
             (tr!("settings-ratings-dim-disliked"), tr!("settings-ratings-dim-disliked-desc"), &mut ratings.dim_disliked),
             (tr!("settings-ratings-skip-disliked"), tr!("settings-ratings-skip-disliked-desc"), &mut ratings.skip_disliked),
             (tr!("settings-ratings-dislike-notices"), tr!("settings-ratings-dislike-notices-desc"), &mut ratings.dislike_notices),
@@ -2968,12 +2969,15 @@ fn settings_sound(app: &mut App, ui: &mut Ui) {
                 }
             });
         });
-        divider(ui);
-        setting_row(ui, tr!("settings-logarithmic-volume"), Some(tr!("settings-logarithmic-volume-desc")), |ui| {
-            if toggle(ui, &mut app.log_volume, tr!("settings-logarithmic-volume")).changed() {
-                app.audio.set_log_volume(app.log_volume);
-            }
-        });
+        // A phone's volume is its buttons'.
+        if !phone(ui) {
+            divider(ui);
+            setting_row(ui, tr!("settings-logarithmic-volume"), Some(tr!("settings-logarithmic-volume-desc")), |ui| {
+                if toggle(ui, &mut app.log_volume, tr!("settings-logarithmic-volume")).changed() {
+                    app.audio.set_log_volume(app.log_volume);
+                }
+            });
+        }
         divider(ui);
         setting_row(ui, tr!("settings-fade-when-pausing"), Some(tr!("settings-fade-when-pausing-desc")), |ui| {
             if toggle(ui, &mut app.pause_fade, tr!("settings-fade-when-pausing")).changed() {
@@ -2995,7 +2999,7 @@ fn settings_sound(app: &mut App, ui: &mut Ui) {
         });
         divider(ui);
         let label = tr!("settings-local-network");
-        setting_row(ui, label, Some(tr!("settings-local-network-desc")), |ui| {
+        setting_row(ui, label, Some(if cfg!(target_os = "android") { tr!("settings-local-network-desc-android") } else { tr!("settings-local-network-desc") }), |ui| {
             if toggle(ui, &mut app.local_network, label).changed() {
                 app.set_local_network();
             }
@@ -3054,17 +3058,20 @@ fn settings_videos(app: &mut App, ui: &mut Ui) {
 /// Settings › Downloads.
 fn settings_downloads(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-downloads"), None, Some(tr!("settings-downloads-note")), |ui| {
-        let folder = crate::downloads::folder().display().to_string();
-        setting_row(ui, tr!("settings-download-folder"), Some(&folder), |ui| {
-            if pill(ui, tr!("settings-change"), None, false).clicked() {
-                crate::downloads::pick_folder(ui.ctx());
-            }
-            ui.add_space(6.0);
-            if pill(ui, tr!("settings-open"), Some(icon::FOLDER_OPEN), false).clicked() {
-                crate::downloads::open_folder();
-            }
-        });
-        divider(ui);
+        // On Android it's the app's own, which no other app can look into.
+        if !cfg!(target_os = "android") {
+            let folder = crate::downloads::folder().display().to_string();
+            setting_row(ui, tr!("settings-download-folder"), Some(&folder), |ui| {
+                if pill(ui, tr!("settings-change"), None, false).clicked() {
+                    crate::downloads::pick_folder(ui.ctx());
+                }
+                ui.add_space(6.0);
+                if pill(ui, tr!("settings-open"), Some(icon::FOLDER_OPEN), false).clicked() {
+                    crate::downloads::open_folder();
+                }
+            });
+            divider(ui);
+        }
         setting_row(ui, tr!("settings-download-liked"), Some(tr!("settings-download-liked-desc")), |ui| {
             let mut on = app.download_liked;
             if toggle(ui, &mut on, tr!("settings-download-liked")).changed() {
@@ -3508,13 +3515,15 @@ fn settings_themes(app: &mut App, ui: &mut Ui) {
 /// Settings › Appearance: the background, the window and the type.
 fn settings_appearance(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-appearance"), None, None, |ui| {
-        setting_row(ui, tr!("settings-always-show-seek-knob"), Some(tr!("settings-always-show-seek-knob-desc")), |ui| {
+        setting_row(ui, tr!("settings-always-show-seek-knob"), Some(if cfg!(target_os = "android") { tr!("settings-always-show-seek-knob-desc-android") } else { tr!("settings-always-show-seek-knob-desc") }), |ui| {
             toggle(ui, &mut app.seek_knob_always, tr!("settings-always-show-seek-knob"));
         });
-        divider(ui);
-        setting_row(ui, tr!("settings-centered-search-bar"), Some(tr!("settings-centered-search-bar-desc")), |ui| {
-            toggle(ui, &mut app.centered_search_bar, tr!("settings-centered-search-bar"));
-        });
+        if !phone(ui) {
+            divider(ui);
+            setting_row(ui, tr!("settings-centered-search-bar"), Some(tr!("settings-centered-search-bar-desc")), |ui| {
+                toggle(ui, &mut app.centered_search_bar, tr!("settings-centered-search-bar"));
+            });
+        }
         divider(ui);
         setting_row(ui, tr!("settings-hide-covers"), Some(tr!("settings-hide-covers-desc")), |ui| {
             let before = app.hide_covers;
@@ -3579,7 +3588,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut app.dim_bright, tr!("settings-dim-bright-covers"));
         });
         divider(ui);
-        setting_row(ui, tr!("settings-font"), Some(tr!("settings-font-desc")), |ui| {
+        setting_row(ui, tr!("settings-font"), Some(if cfg!(target_os = "android") { tr!("settings-font-desc-android") } else { tr!("settings-font-desc") }), |ui| {
             if let Some(name) = font_picker(ui) {
                 theme::set_font_choice(&name);
                 // Applied again next frame. Not None: that's the first frame, which adds a texture loader.
@@ -3592,10 +3601,13 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
         setting_row(ui, tr!("settings-animation-speed"), Some(tr!("settings-animation-speed-desc")), |ui| {
             anim_speed_stepper(ui, &mut app.anim_speed);
         });
-        divider(ui);
-        setting_row(ui, tr!("settings-smooth-scrolling"), Some(tr!("settings-smooth-scrolling-desc")), |ui| {
-            toggle(ui, &mut app.smooth_scroll, tr!("settings-smooth-scrolling"));
-        });
+        // For a mouse's wheel.
+        if !cfg!(target_os = "android") {
+            divider(ui);
+            setting_row(ui, tr!("settings-smooth-scrolling"), Some(tr!("settings-smooth-scrolling-desc")), |ui| {
+                toggle(ui, &mut app.smooth_scroll, tr!("settings-smooth-scrolling"));
+            });
+        }
     });
 }
 
@@ -3605,7 +3617,7 @@ fn settings_zoom(ui: &mut Ui) {
     let pct = |z: f32| format!("{}%", (z * 100.0).round() as i32);
     let zoom = ui.ctx().zoom_factor();
     let mut pick = None;
-    setting_row(ui, tr!("settings-zoom"), Some(tr!("settings-zoom-desc")), |ui| {
+    setting_row(ui, tr!("settings-zoom"), Some(if cfg!(target_os = "android") { tr!("settings-zoom-desc-android") } else { tr!("settings-zoom-desc") }), |ui| {
         let btn = dropdown_button(ui, &pct(zoom), 120.0, tr!("settings-zoom"));
         widgets::menu_popup(&btn).show(|ui| {
             widgets::menu_body(ui, 120.0);
@@ -3788,6 +3800,10 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
                 }
             });
         });
+        // The rest is a computer's: a window, a tray, a sidebar.
+        if cfg!(target_os = "android") {
+            return;
+        }
         divider(ui);
         // Linux tray icons only open their menu on click.
         let how = if cfg!(target_os = "linux") {
@@ -4681,7 +4697,7 @@ pub(super) fn play_on_menu(app: &mut App, opened: bool, popup: egui::Popup, widt
             // Speakers need the network looked over, which Windows' firewall asks about:
             // only once it's asked for. The menu stays open for them to turn up. It's the
             // setting in Settings › Playback, so it stays on: its switch turns it off here too.
-            let hint = (!app.local_network).then(|| tr!("settings-local-network-hint"));
+            let hint = (!app.local_network && !cfg!(target_os = "android")).then(|| tr!("settings-local-network-hint"));
             if switch_row(ui, theme::icon::AIRPLAY, &mut app.local_network, tr!("settings-local-network"), hint).changed() {
                 app.set_local_network();
                 if app.local_network {
@@ -5358,7 +5374,7 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
     let gutter = if below { 0.0 } else if narrow { 12.0 } else { 20.0 };
     let text_w = if narrow { w - control_w - gutter } else { (w - control_w - 20.0).max(200.0) };
     let base = widgets::ui_base();
-    let title_g = widgets::galley_based(ui, title, theme::semibold(14.5), theme::text(), text_w, base);
+    let title_g = widgets::galley_wrapped_based(ui, title, theme::semibold(14.5), theme::text(), text_w, if narrow { 3 } else { 1 }, base);
     // Up to three lines (a phone's narrow rows, eight), and as many again for each line the
     // description starts itself.
     let lines = if narrow { 8 } else { 3 };
