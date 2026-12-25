@@ -1748,60 +1748,62 @@ pub(super) fn tempo_button(app: &mut App, ui: &mut Ui, r: Rect, size: f32, rest:
         ui.painter().rect_filled(dot, 2.0, accent);
     }
     // A small card over the button: ready-made sounds, then a slider for each thing they set.
-    let popup = widgets::menu_popup(&resp).align(egui::RectAlign::TOP_END).align_alternatives(&[egui::RectAlign::BOTTOM_END]);
+    let popup = widgets::menu_popup_at(&resp, egui::RectAlign::TOP_END, &[egui::RectAlign::BOTTOM_END]);
     popup.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         use super::pages as p;
         use crate::audio::tempo::{MAX_SEMITONES, MAX_SPEED, MIN_SPEED};
         widgets::menu_body(ui, 248.0);
-        let pad = 10.0;
-        ui.add_space(6.0);
-        if jam {
-            ui.horizontal(|ui| {
-                ui.add_space(pad);
-                ui.add(egui::Label::new(egui::RichText::new(p::tempo_in_jam()).font(theme::regular(12.5)).color(theme::text_dim())).wrap());
-            });
+        super::mobile::sheet::scrolling(ui, |ui| {
+            let pad = 10.0;
             ui.add_space(6.0);
-        }
-        ui.add_enabled_ui(!jam, |ui| {
-            let now = app.sound().tempo;
-            for pair in Vibe::ALL.chunks(2) {
-                card_chips(ui, pair, |v| (v.label(), v.tempo(now) == now), |v| app.set_tempo(v.tempo(now)));
-                // As far apart as the chips beside each other.
-                ui.add_space(4.0);
+            if jam {
+                ui.horizontal(|ui| {
+                    ui.add_space(pad);
+                    ui.add(egui::Label::new(egui::RichText::new(p::tempo_in_jam()).font(theme::regular(12.5)).color(theme::text_dim())).wrap());
+                });
+                ui.add_space(6.0);
             }
+            ui.add_enabled_ui(!jam, |ui| {
+                let now = app.sound().tempo;
+                for pair in Vibe::ALL.chunks(2) {
+                    card_chips(ui, pair, |v| (v.label(), v.tempo(now) == now), |v| app.set_tempo(v.tempo(now)));
+                    // As far apart as the chips beside each other.
+                    ui.add_space(4.0);
+                }
+                ui.add_space(4.0);
+                tempo_slider(ui, crate::tr!("settings-speed"), &p::times(if jam { 1.0 } else { app.speed }), &mut app.speed, (MIN_SPEED, MAX_SPEED, 0.05), 1.0);
+                let mut transpose = app.transpose as f32;
+                let max = MAX_SEMITONES as f32;
+                tempo_slider(ui, crate::tr!("settings-transpose"), &p::semitones(app.transpose), &mut transpose, (-max, max, 1.0), 0.0);
+                app.transpose = transpose.round() as i32;
+                let mut bass = app.bass as f32;
+                tempo_slider(ui, crate::tr!("settings-eq-bass-boost"), &p::effect_amount(app.bass), &mut bass, (0.0, 100.0, 5.0), 0.0);
+                app.bass = bass.round() as u8;
+                let mut reverb = app.reverb as f32;
+                tempo_slider(ui, crate::tr!("settings-reverb"), &p::effect_amount(app.reverb), &mut reverb, (0.0, 100.0, 5.0), 0.0);
+                app.reverb = reverb.round() as u8;
+                let now = app.reverb_room;
+                card_chips(ui, &crate::audio::reverb::RoomSize::ALL, |room| (room.label(), room == now), |room| app.reverb_room = room);
+                widgets::menu_divider(ui);
+                ui.add_enabled_ui(app.current().is_some(), |ui| {
+                    let mut on = own;
+                    if p::switch_row(ui, icon::MUSIC, &mut on, crate::tr!("player-remember-song"), None).changed() {
+                        app.set_song_remembered(on);
+                    }
+                });
+                // Always there, so the card keeps its size while the sliders move.
+                let normal = !app.tempo_changed();
+                ui.add_enabled_ui(!normal, |ui| {
+                    if normal {
+                        ui.multiply_opacity(0.4);
+                    }
+                    if widgets::menu_action(ui, Some(icon::HISTORY), crate::tr!("ui-back-normal")) {
+                        app.set_tempo(app.sound().tempo.normal());
+                    }
+                });
+            });
             ui.add_space(4.0);
-            tempo_slider(ui, crate::tr!("settings-speed"), &p::times(if jam { 1.0 } else { app.speed }), &mut app.speed, (MIN_SPEED, MAX_SPEED, 0.05), 1.0);
-            let mut transpose = app.transpose as f32;
-            let max = MAX_SEMITONES as f32;
-            tempo_slider(ui, crate::tr!("settings-transpose"), &p::semitones(app.transpose), &mut transpose, (-max, max, 1.0), 0.0);
-            app.transpose = transpose.round() as i32;
-            let mut bass = app.bass as f32;
-            tempo_slider(ui, crate::tr!("settings-eq-bass-boost"), &p::effect_amount(app.bass), &mut bass, (0.0, 100.0, 5.0), 0.0);
-            app.bass = bass.round() as u8;
-            let mut reverb = app.reverb as f32;
-            tempo_slider(ui, crate::tr!("settings-reverb"), &p::effect_amount(app.reverb), &mut reverb, (0.0, 100.0, 5.0), 0.0);
-            app.reverb = reverb.round() as u8;
-            let now = app.reverb_room;
-            card_chips(ui, &crate::audio::reverb::RoomSize::ALL, |room| (room.label(), room == now), |room| app.reverb_room = room);
-            widgets::menu_divider(ui);
-            ui.add_enabled_ui(app.current().is_some(), |ui| {
-                let mut on = own;
-                if p::switch_row(ui, icon::MUSIC, &mut on, crate::tr!("player-remember-song"), None).changed() {
-                    app.set_song_remembered(on);
-                }
-            });
-            // Always there, so the card keeps its size while the sliders move.
-            let normal = !app.tempo_changed();
-            ui.add_enabled_ui(!normal, |ui| {
-                if normal {
-                    ui.multiply_opacity(0.4);
-                }
-                if widgets::menu_action(ui, Some(icon::HISTORY), crate::tr!("ui-back-normal")) {
-                    app.set_tempo(app.sound().tempo.normal());
-                }
-            });
         });
-        ui.add_space(4.0);
     });
 }
 
@@ -2357,7 +2359,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         if !chrome.like_on_hover || on_song || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
             let more = widgets::more_button(ui, kr, kid, crate::tr!("ui-song-options"));
             // Up from the bar: below it is the window's edge.
-            widgets::menu_popup(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).align(egui::RectAlign::TOP_START).show(|ui| widgets::song_menu(ui, t, None, liked, None, &mut app.actions));
+            widgets::menu_popup_at(&more, egui::RectAlign::TOP_START, &[]).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| widgets::song_menu(ui, t, None, liked, None, &mut app.actions));
             let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
             ui.data_mut(|d| d.insert_temp(open_id, open));
         }
@@ -2526,7 +2528,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     };
     let out = right_btn(ui, kind.map_or(icon::MONITOR_SPEAKER, crate::destination::Kind::icon), &name, lit);
     let opened = out.clicked();
-    let popup = widgets::menu_popup(&out).align(egui::RectAlign::TOP_END).align_alternatives(&[egui::RectAlign::BOTTOM_END]);
+    let popup = widgets::menu_popup_at(&out, egui::RectAlign::TOP_END, &[egui::RectAlign::BOTTOM_END]);
     super::pages::play_on_menu(app, opened, popup, 320.0);
     if app.tempo_on {
         tempo_button(app, ui, button_rect(rx), size, bar_rest, accent, dot_floor);

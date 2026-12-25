@@ -1854,7 +1854,7 @@ fn quality_button(app: &mut App, ui: &mut Ui, playing_at: Option<u32>) {
     widgets::icon_at(ui, pos2(rect.left() + 17.0, rect.center().y), icon::SETTINGS, 15.0, Color32::WHITE);
     ui.painter().galley(pos2(rect.left() + 30.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
     widgets::focus_ring(ui, &resp, rect, 16.0);
-    widgets::menu_popup(&resp).align(egui::RectAlign::TOP_END).show(|ui| {
+    widgets::menu_popup_at(&resp, egui::RectAlign::TOP_END, &[]).show(|ui| {
         widgets::menu_body(ui, 170.0);
         quality_rows(app, ui);
     });
@@ -2423,24 +2423,26 @@ pub(super) fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Tra
     widgets::menu_popup(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         // Kept short: the song's first actions as icons, the lyrics sources behind one row.
         widgets::menu_body(ui, 256.0);
-        heard_action_icons(app, ui, track);
-        #[cfg(target_os = "android")]
-        widgets::story_action(ui, track, &mut app.actions);
-        menu_divider(ui);
-        if lyrics {
-            lyric_options(app, ui);
+        super::mobile::sheet::scrolling(ui, |ui| {
+            heard_action_icons(app, ui, track);
+            #[cfg(target_os = "android")]
+            widgets::story_action(ui, track, &mut app.actions);
             menu_divider(ui);
-        }
-        if app.shown_video().is_some() {
-            quality_rows(app, ui);
-            menu_divider(ui);
-        }
-        // Not in a jam: pausing would pause everyone in it.
-        if !app.jam.active() {
-            sleep_row(app, ui);
-            menu_divider(ui);
-        }
-        widgets::song_actions_rest(ui, track, None, &mut app.actions);
+            if lyrics {
+                lyric_options(app, ui);
+                menu_divider(ui);
+            }
+            if app.shown_video().is_some() {
+                quality_rows(app, ui);
+                menu_divider(ui);
+            }
+            // Not in a jam: pausing would pause everyone in it.
+            if !app.jam.active() {
+                sleep_row(app, ui);
+                menu_divider(ui);
+            }
+            widgets::song_actions_rest(ui, track, None, &mut app.actions);
+        });
     });
     open
 }

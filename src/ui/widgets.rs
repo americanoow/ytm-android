@@ -1447,6 +1447,13 @@ pub fn menu_popup<'a>(resp: &Response) -> egui::Popup<'a> {
     super::mobile::sheet::place(dropdown(resp), &resp.ctx)
 }
 
+/// [`menu_popup`], on another side of its button; a phone's sheet keeps its own place.
+pub fn menu_popup_at<'a>(resp: &Response, align: egui::RectAlign, or: &'a [egui::RectAlign]) -> egui::Popup<'a> {
+    let popup = dropdown(resp).align(align);
+    let popup = if or.is_empty() { popup } else { popup.align_alternatives(or) };
+    super::mobile::sheet::place(popup, &resp.ctx)
+}
+
 fn dropdown<'a>(resp: &Response) -> egui::Popup<'a> {
     popup_extras(&resp.ctx, egui::Popup::default_response_id(resp));
     egui::Popup::menu(resp).frame(theme::menu_frame(&resp.ctx.global_style()))
