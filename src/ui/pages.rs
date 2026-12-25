@@ -37,6 +37,24 @@ fn grid_cell(ui: &Ui) -> (f32, Vec2) {
     (((full - gap * (cols - 1) as f32) / cols as f32 - 0.5).floor(), vec2(gap, 16.0))
 }
 
+/// Brings the field being typed in into sight when the keyboard takes the page's lower part.
+#[cfg(target_os = "android")]
+fn above_keyboard(ui: &Ui, id: egui::Id) {
+    let view = ui.clip_rect();
+    let key = id.with("above-keyboard");
+    let before = ui.data(|d| d.get_temp::<f32>(key)).unwrap_or(view.bottom());
+    ui.data_mut(|d| d.insert_temp(key, view.bottom()));
+    if view.bottom() >= before {
+        return;
+    }
+    let field = ui.ctx().memory(|m| m.focused()).filter(|_| ui.ctx().text_edit_focused()).and_then(|f| ui.ctx().read_response(f));
+    // One in this page, not the search box over it.
+    if let Some(field) = field.filter(|f| f.layer_id == ui.layer_id() && f.rect.top() > view.top()) {
+        // With what goes with it, as a button under it.
+        ui.scroll_to_rect(field.rect.expand2(egui::vec2(0.0, 72.0)), None);
+    }
+}
+
 pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     arrive::page(ui.ctx(), app.page_changed);
     let t = if theme::anim_off() { 1.0 } else { theme::ease_out(((now - app.page_changed) / theme::secs(0.32)) as f32) };
@@ -68,6 +86,8 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     }
     let out = area.show(ui, |ui| {
         widgets::android_fling(ui, scroll_id);
+        #[cfg(target_os = "android")]
+        above_keyboard(ui, scroll_id);
         // On a phone as much room on the right as the panel leaves on the left.
         let phone = super::form::current(ui.ctx()) == super::form::FormFactor::Phone;
         let right = super::form::metrics(ui.ctx()).filter(|_| phone).map_or(20.0, |m| m.margin);
