@@ -821,6 +821,14 @@ impl ScrollArea {
 
         state.offset.x = offset_x.unwrap_or(state.offset.x);
         state.offset.y = offset_y.unwrap_or(state.offset.y);
+        // ytm-rs: an offset asked for is taken to be within the content, as how far it scrolls
+        // isn't known before its first frame: it sprang back to the top. `end` clamps it.
+        if offset_x.is_some() {
+            state.max_offset.x = state.max_offset.x.max(state.offset.x);
+        }
+        if offset_y.is_some() {
+            state.max_offset.y = state.max_offset.y.max(state.offset.y);
+        }
 
         let show_bars: Vec2b = match scroll_bar_visibility {
             ScrollBarVisibility::AlwaysHidden => Vec2b::FALSE,

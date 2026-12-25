@@ -3005,6 +3005,13 @@ mod tests {
         drawn
     }
 
+    /// A queue the app came back with, songs into it: Up next opens at the current one, and
+    /// stays there.
+    #[test]
+    fn up_next_opens_at_the_current_song() {
+        assert_eq!(queue_offsets(30, &[10; 6]), [10.0; 6]);
+    }
+
     /// At the queue's end there's nothing to scroll past: Up next is drawn where it stays,
     /// not past its last song and back.
     #[test]
