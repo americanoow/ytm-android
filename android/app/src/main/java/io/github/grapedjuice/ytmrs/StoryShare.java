@@ -100,9 +100,8 @@ final class StoryShare {
         float top = 400;
         RectF sleeve = new RectF((WIDTH - COVER) / 2f, top, (WIDTH + COVER) / 2f, top + COVER);
         if (art != null) {
-            // The cover blurred over the whole of it: shrunk to a few pixels, then spread out.
-            Bitmap few = Bitmap.createScaledBitmap(square(art), 12, 12, true);
-            Bitmap soft = Bitmap.createScaledBitmap(few, 240, 240, true);
+            // The cover blurred over the whole of it.
+            Bitmap soft = soften(Bitmap.createScaledBitmap(square(art), 96, 96, true));
             canvas.drawBitmap(soft, null, new RectF((WIDTH - HEIGHT) / 2f, 0, (WIDTH + HEIGHT) / 2f, HEIGHT), paint);
         }
         // Darker toward the foot, so white text reads on any cover.
@@ -131,6 +130,35 @@ final class StoryShare {
         text(canvas, artist, 48, Typeface.create("sans-serif", Typeface.NORMAL), Color.argb(210, 255, 255, 255), y, 1);
         text(canvas, app, 36, Typeface.create("sans-serif-medium", Typeface.NORMAL), Color.argb(150, 255, 255, 255), HEIGHT - 270, 1);
         return story;
+    }
+
+    /** A small picture blurred: each pixel the mean of those around it, three times over. */
+    private static Bitmap soften(Bitmap art) {
+        int w = art.getWidth(), h = art.getHeight(), reach = 9;
+        int[] from = new int[w * h], to = new int[w * h];
+        art.getPixels(from, 0, w, 0, 0, w, h);
+        for (int pass = 0; pass < 6; pass++) {
+            boolean across = pass % 2 == 0;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int r = 0, g = 0, b = 0;
+                    for (int d = -reach; d <= reach; d++) {
+                        int px = across ? Math.max(0, Math.min(w - 1, x + d)) : x;
+                        int py = across ? y : Math.max(0, Math.min(h - 1, y + d));
+                        int c = from[py * w + px];
+                        r += Color.red(c);
+                        g += Color.green(c);
+                        b += Color.blue(c);
+                    }
+                    int n = 2 * reach + 1;
+                    to[y * w + x] = Color.rgb(r / n, g / n, b / n);
+                }
+            }
+            int[] swap = from;
+            from = to;
+            to = swap;
+        }
+        return Bitmap.createBitmap(from, w, h, Bitmap.Config.ARGB_8888);
     }
 
     /** The middle of a picture: a video's is wide. */

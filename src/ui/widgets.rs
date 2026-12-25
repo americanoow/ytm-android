@@ -1590,6 +1590,8 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
     if menu_action(ui, None, super::actions::share_label()) {
         acts.push(Action::Share(Target::Song(t.clone())));
     }
+    #[cfg(target_os = "android")]
+    story_action(ui, t, acts);
     match crate::downloads::file_for(t) {
         Some(path) => {
             if menu_action(ui, Some(icon::FOLDER_OPEN), crate::tr!("widget-show-in-folder")) {
@@ -1604,6 +1606,14 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
     }
     menu_divider(ui);
     song_actions_rest(ui, t, album, acts);
+}
+
+/// Share to story: the song as a picture.
+#[cfg(target_os = "android")]
+pub fn story_action(ui: &mut Ui, t: &Track, acts: &mut Vec<Action>) {
+    if menu_action(ui, Some(icon::UPLOAD), crate::tr!("ui-share-story")) {
+        acts.push(Action::ShareStory(t.clone()));
+    }
 }
 
 /// [`song_actions`]' first five as a row of icons, each named on hover, for a menu that
@@ -1683,10 +1693,6 @@ fn go_to_album(t: &Track, card: Option<&str>) -> Option<String> {
 /// The rest of [`song_actions`], past its first five: play next, queue, radio, and to
 /// the album and artist.
 pub fn song_actions_rest(ui: &mut Ui, t: &Track, album: Option<&str>, acts: &mut Vec<Action>) {
-    #[cfg(target_os = "android")]
-    if menu_action(ui, Some(icon::UPLOAD), crate::tr!("ui-share-story")) {
-        acts.push(Action::ShareStory(t.clone()));
-    }
     if menu_action(ui, Some(icon::SKIP_FORWARD), crate::tr!("player-play-next")) {
         acts.push(Action::PlayNext(t.clone()));
     }

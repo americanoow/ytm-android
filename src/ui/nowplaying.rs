@@ -2424,6 +2424,8 @@ pub(super) fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Tra
         // Kept short: the song's first actions as icons, the lyrics sources behind one row.
         widgets::menu_body(ui, 256.0);
         heard_action_icons(app, ui, track);
+        #[cfg(target_os = "android")]
+        widgets::story_action(ui, track, &mut app.actions);
         menu_divider(ui);
         if lyrics {
             lyric_options(app, ui);
