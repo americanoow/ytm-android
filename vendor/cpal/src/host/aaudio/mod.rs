@@ -357,13 +357,16 @@ where
     // ytm-rs: what the system's equalizers (Wavelet, the vendor's own) need to attach to
     // the stream. A session of its own, to name when announcing it; the shared mode and no
     // performance mode, as the exclusive and low latency (MMAP) paths skip the effects
-    // chain; and music said to be music, not "unknown".
+    // chain; and music said to be music, not "unknown". A stream opened after another takes
+    // its session, with the effects on it: a new one each time has Wavelet say so each time.
+    let session = std::num::NonZeroI32::new(OUTPUT_SESSION_ID.load(std::sync::atomic::Ordering::Relaxed))
+        .map(ndk::audio::SessionId::Allocated);
     let builder = configure_for_device(builder, device, config)
         .usage(ndk::audio::AudioUsage::Media)
         .content_type(ndk::audio::AudioContentType::Music)
         .sharing_mode(ndk::audio::AudioSharingMode::Shared)
         .performance_mode(ndk::audio::AudioPerformanceMode::None)
-        .session_id(None);
+        .session_id(session);
     let created = Instant::now();
     let channel_count = config.channels as i32;
     let stream = builder
