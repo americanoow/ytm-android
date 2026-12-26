@@ -54,12 +54,6 @@ public class MainActivity extends NativeActivity {
     /** Extra of an intent that asks for Now playing. */
     static final String PLAYER = "player";
 
-    /** Extra of an intent that asks to start the music, and to stay out of the way (AutoPlay). */
-    static final String AUTOPLAY = "autoplay";
-
-    /** The activity, while there is one: the process ends with it (onDestroy). */
-    static volatile MainActivity running;
-
     private KeyboardView keyboard;
 
     private final Runnable askForKeyboard = () -> {
@@ -86,8 +80,6 @@ public class MainActivity extends NativeActivity {
 
     static native void nativeOpenPlayer();
 
-    static native void nativeAutoplay();
-
     static native void nativeOpenLink(String link);
 
     static native void nativePicture(byte[] jpeg);
@@ -102,11 +94,8 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        running = this;
         fastestScreen();
-        musicPlayer(getIntent());
         asked(getIntent());
-        stayBack(getIntent());
         keyboard = new KeyboardView(this);
         addContentView(keyboard, new ViewGroup.LayoutParams(1, 1));
         getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
@@ -140,31 +129,7 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        musicPlayer(intent);
         asked(intent);
-        stayBack(intent);
-    }
-
-    /**
-     * The phone's "play music" button (the Samsung media panel's, when it has no session to
-     * resume) opens the default music player, asking for this action: it plays the song the
-     * app left off on, and goes back, like a car connecting. Not when reopened from the
-     * recent apps, which would play it all over again.
-     */
-    private static void musicPlayer(Intent intent) {
-        if (intent != null && "android.intent.action.MUSIC_PLAYER".equals(intent.getAction())
-                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
-            intent.setAction(Intent.ACTION_MAIN);
-            intent.putExtra(AUTOPLAY, true);
-        }
-    }
-
-    /** Started to play with nobody looking (a car connecting): back to where the listener was. */
-    private void stayBack(Intent intent) {
-        if (intent != null && intent.getBooleanExtra(AUTOPLAY, false)) {
-            intent.removeExtra(AUTOPLAY);
-            getWindow().getDecorView().post(() -> moveTaskToBack(true));
-        }
     }
 
     private static void asked(Intent intent) {
@@ -174,9 +139,6 @@ public class MainActivity extends NativeActivity {
         if (intent.getBooleanExtra(PLAYER, false)) {
             intent.removeExtra(PLAYER);
             nativeOpenPlayer();
-        }
-        if (intent.getBooleanExtra(AUTOPLAY, false)) {
-            nativeAutoplay();
         }
         // Not one reopened from the recent apps, which would play its song all over again.
         Uri link = intent.getData();
@@ -323,19 +285,6 @@ public class MainActivity extends NativeActivity {
         nativeBack();
     }
 
-    /** Whether the music starts when a Bluetooth sound device connects (src/android/mod.rs). */
-    public boolean bluetoothAutoplay() {
-        return AutoPlay.bluetooth(this);
-    }
-
-    /** Turns it on or off. On, Android 12 and later ask for the permission to see Bluetooth devices. */
-    public void setBluetoothAutoplay(boolean on) {
-        AutoPlay.setBluetooth(this, on);
-        if (on && Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT}, 5));
-        }
-    }
-
     /** Called by the app: out of it, with the music going on. */
     public void leave() {
         runOnUiThread(() -> moveTaskToBack(true));
@@ -343,7 +292,6 @@ public class MainActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
-        running = null;
         stopService(new Intent(this, PlaybackService.class));
         // The process can't take a second activity (one event loop each), which would come
         // up black: the next launch gets a new one. The app saved when it left the screen.
