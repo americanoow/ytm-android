@@ -164,11 +164,14 @@ impl App {
             Action::Toast(msg) => self.toast(msg),
             Action::Enqueue(t) => {
                 let entry = super::jam::host_entry(self, t, false);
-                let start = self.queue.enqueue(entry);
+                // A jam keeps an order of its own.
+                let start = if self.jam.active() { self.queue.enqueue(entry) } else { self.queue.queue_up(entry) };
                 super::jam::reorder(self);
                 self.toast(crate::tr!("status-added-queue"));
                 if start {
                     self.play_current();
+                } else {
+                    self.prefetch_next();
                 }
             }
             Action::Go(p) => self.go(p),
@@ -599,12 +602,16 @@ impl App {
         }
         // In a jam, the first is the host's Play next, as a song's is: By listener keeps it next.
         let entries: Vec<_> = tracks.into_iter().enumerate().map(|(i, t)| jam::host_entry(self, t, next && i == 0)).collect();
-        let start = self.queue.add_many(entries, next);
+        let start = if next || self.jam.active() {
+            self.queue.add_many(entries, next)
+        } else {
+            entries.into_iter().fold(false, |start, e| self.queue.queue_up(e) | start)
+        };
         jam::reorder(self);
         self.toast(if next { crate::tr!("status-playing-next") } else { crate::tr!("status-added-queue") });
         if start {
             self.play_current();
-        } else if next {
+        } else {
             self.prefetch_next();
         }
     }
