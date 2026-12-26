@@ -18,6 +18,7 @@ import android.app.NativeActivity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
@@ -293,6 +294,7 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         stopService(new Intent(this, PlaybackService.class));
+        closeEffects(0);
         // The process can't take a second activity (one event loop each), which would come
         // up black: the next launch gets a new one. The app saved when it left the screen.
         Process.killProcess(Process.myPid());
@@ -406,6 +408,37 @@ public class MainActivity extends NativeActivity {
      * session they can attach their effects to, or that it's gone (src/android/mod.rs).
      */
     public void audioEffects(int session, boolean open) {
+        SharedPreferences kept = getSharedPreferences("effects", MODE_PRIVATE);
+        if (open) {
+            // One from a run the system ended, which had no time to say so: the equalizer still
+            // holds its effects, and enough of them use up the memory Android has for all.
+            closeEffects(session);
+            tellEffects(session, true);
+            kept.edit().putInt("session", session).putInt("boot", boots()).commit();
+        } else {
+            tellEffects(session, false);
+            if (kept.getInt("session", 0) == session) {
+                kept.edit().clear().commit();
+            }
+        }
+    }
+
+    /** Tells the equalizers that the session last announced is gone, unless it's {@code current}. */
+    private void closeEffects(int current) {
+        SharedPreferences kept = getSharedPreferences("effects", MODE_PRIVATE);
+        int session = kept.getInt("session", 0);
+        // Session numbers start over with the phone, where this one may be another app's.
+        if (session > 0 && session != current && kept.getInt("boot", -1) == boots()) {
+            tellEffects(session, false);
+        }
+        kept.edit().clear().commit();
+    }
+
+    private int boots() {
+        return Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+    }
+
+    private void tellEffects(int session, boolean open) {
         Intent intent = new Intent(open ? AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION : AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
         intent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, session);
         intent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, getPackageName());
