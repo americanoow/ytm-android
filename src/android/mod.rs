@@ -308,6 +308,21 @@ pub fn take_open_player() -> bool {
     OPEN_PLAYER.swap(false, Ordering::Relaxed)
 }
 
+static AUTOPLAY: AtomicBool = AtomicBool::new(false);
+
+/// Asked to play, with nobody looking: a play button was pressed with the app closed, or the
+/// phone's play card (AutoPlay.java).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_grapedjuice_ytmrs_MainActivity_nativeAutoplay<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
+    AUTOPLAY.store(true, Ordering::Relaxed);
+    wake();
+}
+
+/// Whether the music was asked for that way since the last call.
+pub fn take_autoplay() -> bool {
+    AUTOPLAY.swap(false, Ordering::Relaxed)
+}
+
 static LIKE_REQUEST: AtomicBool = AtomicBool::new(false);
 /// What the notification's heart shows now, so it's only told when that changes.
 static LIKE_SHOWN: Mutex<Option<(bool, bool)>> = Mutex::new(None);

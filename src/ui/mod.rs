@@ -2143,6 +2143,15 @@ impl eframe::App for App {
                 self.actions.push(a);
             }
             let liked = (self.logged_in && self.playing_id().is_some()).then(|| self.heard_liked());
+            // A play button was pressed with the app closed, or the phone's play card: the song
+            // the app left off on plays, as the play button does. Here, as the app is at the back.
+            if self.current().is_some() && !self.jam.guest() && crate::android::take_autoplay() && !self.playing() {
+                if self.resume_at.is_some() {
+                    self.toggle();
+                } else {
+                    self.audio.send(crate::audio::AudioCmd::Resume);
+                }
+            }
             crate::android::media_liked(liked, if liked == Some(true) { crate::tr!("ui-unlike") } else { crate::tr!("ui-like") });
         }
         for a in std::mem::take(&mut self.actions) {

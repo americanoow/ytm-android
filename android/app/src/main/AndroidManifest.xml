@@ -45,7 +45,21 @@
                 <data android:scheme="http" />
                 <data android:host="music.youtube.com" />
             </intent-filter>
+            <!-- The phone's own "play music" buttons (MediaStore.INTENT_ACTION_MUSIC_PLAYER):
+                 without an app that answers it, Samsung's media panel says no app can. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_MUSIC" />
+            </intent-filter>
         </activity>
+
+        <!-- A play button pressed with the app closed (AutoPlay.java). -->
+        <receiver android:name=".MediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- The home screen's entry, one per icon in Settings › App icon (src/appicon.rs);
              MainActivity.setAppIcon leaves one enabled. -->
