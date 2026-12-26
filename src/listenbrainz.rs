@@ -19,6 +19,8 @@ const ROOT: &str = "https://api.listenbrainz.org/1/";
 const VAULT: &str = "listenbrainz";
 /// ListenBrainz takes up to 1000 listens per request; this keeps each one small.
 const BATCH: usize = 100;
+/// Keeps when a listen was last taken.
+const SENT: &str = "listenbrainz_sent";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Listen {
@@ -37,14 +39,27 @@ struct Session {
     token: String,
 }
 
+/// How sending goes, for Settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Report {
+    /// Unix seconds when ListenBrainz last took a listen.
+    pub sent: Option<i64>,
+    /// Listens still to be sent.
+    pub waiting: usize,
+    /// It turned the token down the last time.
+    pub refused: bool,
+}
+
 struct State {
+    sent: Option<i64>,
+    refused: bool,
     session: Option<Arc<Session>>,
     data_dir: PathBuf,
     queue: Vec<Listen>,
     credentials: Arc<dyn Credentials>,
 }
 
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: Arc::new(Vault) }));
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { sent: None, refused: false, session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: Arc::new(Vault) }));
 /// One send at a time, so a queued listen never goes out twice.
 static SENDING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 
@@ -69,12 +84,18 @@ fn load_state(data_dir: &Path, credentials: Arc<dyn Credentials>) -> State {
             Vec::new()
         }
     };
-    State { session, data_dir: data_dir.to_owned(), queue, credentials }
+    let sent = std::fs::read_to_string(data_dir.join(SENT)).ok().and_then(|s| s.trim().parse().ok());
+    State { sent, refused: false, session, data_dir: data_dir.to_owned(), queue, credentials }
 }
 
 /// The connected ListenBrainz user.
 pub fn user() -> Option<String> {
     STATE.lock().unwrap().session.as_ref().map(|s| s.name.clone())
+}
+
+pub fn report() -> Report {
+    let st = STATE.lock().unwrap();
+    Report { sent: st.sent, waiting: st.queue.len(), refused: st.refused }
 }
 
 pub fn sign_out() {
@@ -85,6 +106,8 @@ fn disconnect(st: &mut State) {
     st.queue.clear();
     persist_queue(st);
     st.session = None;
+    (st.sent, st.refused) = (None, false);
+    let _ = std::fs::remove_file(st.data_dir.join(SENT));
     st.credentials.delete(VAULT, &st.data_dir);
 }
 
@@ -102,7 +125,9 @@ fn use_session(st: &mut State, session: Session, queue: Vec<Listen>) {
     // A same-account reconnect keeps the live queue, including unsaved changes.
     if st.session.as_ref().is_none_or(|old| old.name != session.name) {
         st.queue = queue;
+        st.sent = None;
     }
+    st.refused = false;
     st.session = Some(Arc::new(session));
 }
 
@@ -131,8 +156,19 @@ pub async fn connect(http: &reqwest::Client, token: &str) -> anyhow::Result<Stri
 }
 
 pub fn now_playing(http: &reqwest::Client, s: &Listen) -> impl Future<Output = ()> + Send + 'static {
-    let (http, s) = (http.clone(), s.clone());
-    now_playing_with(&STATE, move |session| async move { send_now_playing(&http, &s, &session).await })
+    let (client, http, s) = (http.clone(), http.clone(), s.clone());
+    let told = now_playing_with(&STATE, move |session| async move { send_now_playing(&http, &s, &session).await });
+    async move {
+        told.await;
+        // It answers again: what waits from before goes too, not only with the next listen.
+        let waiting = {
+            let st = STATE.lock().unwrap();
+            !st.refused && !st.queue.is_empty()
+        };
+        if waiting {
+            send_with(&STATE, &SENDING, None, over(client)).await;
+        }
+    }
 }
 
 fn now_playing_with<F: Future<Output = anyhow::Result<()>> + Send>(state: &Mutex<State>, send: impl FnOnce(Arc<Session>) -> F + Send) -> impl Future<Output = ()> + Send {
@@ -143,9 +179,18 @@ fn now_playing_with<F: Future<Output = anyhow::Result<()>> + Send>(state: &Mutex
             log::debug!("listenbrainz: skipping now playing from a replaced session");
             return;
         }
-        match send(session).await {
-            Ok(()) => log::debug!("listenbrainz: now playing sent"),
-            Err(e) => log::warn!("listenbrainz: now playing failed: {e:#}"),
+        let result = send(session.clone()).await;
+        let mut st = state.lock().unwrap();
+        let current = is_current(&st, &session);
+        match result {
+            Ok(()) => {
+                st.refused &= !current;
+                log::debug!("listenbrainz: now playing sent");
+            }
+            Err(e) => {
+                st.refused |= current && refusal(&e);
+                log::warn!("listenbrainz: now playing failed: {e:#}");
+            }
         }
     }
 }
@@ -157,18 +202,29 @@ async fn send_now_playing(http: &reqwest::Client, s: &Listen, session: &Session)
 
 /// Submit `l`, along with any earlier listens still waiting.
 pub fn listen(http: &reqwest::Client, l: Listen) -> impl Future<Output = ()> + Send + 'static {
-    let http = http.clone();
-    listen_with(&STATE, &SENDING, l, move |batch, session| {
+    send_with(&STATE, &SENDING, Some(l), over(http.clone()))
+}
+
+type Sent = std::pin::Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
+
+/// Sends a batch over `http`.
+fn over(http: reqwest::Client) -> impl FnMut(Vec<Listen>, Arc<Session>) -> Sent + Send + 'static {
+    move |batch, session| {
         let http = http.clone();
-        async move { submit(&http, &session.token, &listens_body(&batch)).await }
-    })
+        Box::pin(async move { submit(&http, &session.token, &listens_body(&batch)).await })
+    }
+}
+
+fn refusal(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<ApiError>().is_some_and(|e| e.0 == 401)
 }
 
 /// Capture the session now, before the returned future is spawned or waits its turn.
-fn listen_with<F: Future<Output = anyhow::Result<()>> + Send>(
+/// `l`: none when only those waiting go.
+fn send_with<F: Future<Output = anyhow::Result<()>> + Send>(
     state: &Mutex<State>,
     sending: &tokio::sync::Mutex<()>,
-    l: Listen,
+    l: Option<Listen>,
     mut send: impl FnMut(Vec<Listen>, Arc<Session>) -> F + Send,
 ) -> impl Future<Output = ()> + Send {
     let session = state.lock().unwrap().session.clone();
@@ -180,8 +236,10 @@ fn listen_with<F: Future<Output = anyhow::Result<()>> + Send>(
                 log::debug!("listenbrainz: ignoring work from a replaced session");
                 return;
             }
-            st.queue.push(l);
-            persist_queue(&st);
+            if let Some(l) = l {
+                st.queue.push(l);
+                persist_queue(&st);
+            }
         }
         // Persist even while another request owns the transport lock.
         let _sending = sending.lock().await;
@@ -206,12 +264,21 @@ fn listen_with<F: Future<Output = anyhow::Result<()>> + Send>(
                 return;
             }
             match result {
-                Ok(()) => log::info!("listenbrainz: submitted {count} listen(s)"),
+                Ok(()) => {
+                    log::info!("listenbrainz: submitted {count} listen(s)");
+                    let now = crate::unix_secs() as i64;
+                    (st.sent, st.refused) = (Some(now), false);
+                    if let Err(e) = std::fs::write(st.data_dir.join(SENT), now.to_string()) {
+                        log::warn!("listenbrainz: couldn't note the time: {e}");
+                    }
+                }
                 Err(e) => match e.downcast_ref::<ApiError>().map(|e| e.0) {
-                    // The token was reset on listenbrainz.org.
+                    // The token was reset on listenbrainz.org, or the site has a bad moment, which
+                    // looks the same. Nothing is forgotten for it: Settings says so, and the
+                    // next song tries again.
                     Some(401) => {
-                        log::warn!("listenbrainz: token no longer valid; disconnecting");
-                        disconnect(&mut st);
+                        log::warn!("listenbrainz: token refused, keeping {count} for later");
+                        st.refused = true;
                         break;
                     }
                     // ListenBrainz will never take these: don't let them hold up the rest.
@@ -285,6 +352,36 @@ async fn submit(http: &reqwest::Client, token: &str, body: &Value) -> anyhow::Re
 
 #[cfg(test)]
 mod race_tests {
+    fn listen_with<F: Future<Output = anyhow::Result<()>> + Send>(state: &Mutex<State>, sending: &tokio::sync::Mutex<()>, l: Listen, send: impl FnMut(Vec<Listen>, Arc<Session>) -> F + Send) -> impl Future<Output = ()> + Send {
+        send_with(state, sending, Some(l), send)
+    }
+
+    /// A refused token stays, with the listens, over a restart too: they go once it's taken.
+    #[tokio::test]
+    async fn a_refusal_forgets_nothing() {
+        let profile = Profile::new();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut st = load_state(&profile.0, credentials.clone());
+        login(&mut st, "alice");
+        let state = Mutex::new(st);
+        let sending = tokio::sync::Mutex::new(());
+        listen_with(&state, &sending, item("one"), |_, _| ready(Err(ApiError(401, "no".into()).into()))).await;
+        assert!(state.lock().unwrap().refused);
+        let state = Mutex::new(load_state(&profile.0, credentials.clone()));
+        assert_eq!(state.lock().unwrap().session.as_ref().unwrap().token, "secret");
+        now_playing_with(&state, |_| ready(Err(ApiError(401, "no".into()).into()))).await;
+        assert!(state.lock().unwrap().refused);
+        now_playing_with(&state, |_| ready(Ok(()))).await;
+        assert!(!state.lock().unwrap().refused);
+        send_with(&state, &sending, None, |batch, _| {
+            assert_eq!(batch, [item("one")]);
+            ready(Ok(()))
+        }).await;
+        assert!(state.lock().unwrap().queue.is_empty());
+        let restarted = load_state(&profile.0, credentials);
+        assert!(restarted.sent.is_some() && restarted.queue.is_empty());
+    }
+
     crate::scrobble_tests::service_tests!(listen_with, token, "listenbrainz_queue.json", 401, (), true,
         Listen { video_id: "test".into(), }
     );

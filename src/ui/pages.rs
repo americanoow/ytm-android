@@ -3512,6 +3512,27 @@ fn settings_themes(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// Whose profile listens go to, and whether they get there.
+fn listenbrainz_status(name: &str) -> String {
+    let r = crate::listenbrainz::report();
+    let mut lines = vec![if r.refused { tr!("settings-listenbrainz-not-taken").to_owned() } else { tr!("settings-listenbrainz-connected", name = name) }];
+    if let Some(at) = r.sent {
+        let minutes = (crate::unix_secs() as i64 - at).max(0) / 60;
+        lines.push(match minutes {
+            0 => tr!("settings-listenbrainz-sent-now").to_owned(),
+            1..60 => tr!("settings-listenbrainz-sent-minutes", n = minutes),
+            60..1440 => tr!("settings-listenbrainz-sent-hours", n = minutes / 60),
+            _ => tr!("settings-listenbrainz-sent-days", n = minutes / 1440),
+        });
+    } else if !r.refused {
+        lines.push(tr!("settings-listenbrainz-none-sent").to_owned());
+    }
+    if r.waiting > 0 {
+        lines.push(tr!("settings-listenbrainz-waiting", n = r.waiting));
+    }
+    lines.join(" ")
+}
+
 /// Settings › Appearance: the background, the window and the type.
 fn settings_appearance(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-appearance"), None, None, |ui| {
@@ -4071,7 +4092,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
         }
         let busy = app.listenbrainz_busy.load(Ordering::Relaxed);
         let desc = match &app.listenbrainz_user {
-            Some(name) => tr!("settings-listenbrainz-connected", name = name.as_str()),
+            Some(name) => listenbrainz_status(name),
             None => tr!("settings-listenbrainz-desc").to_owned(),
         };
         let (mut connect, mut disconnect) = (false, false);

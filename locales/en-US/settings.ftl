@@ -372,6 +372,19 @@ settings-lastfm-desc = Scrobble what you play to your Last.fm profile.
 settings-disconnect = Disconnect
 settings-connect = Connect
 settings-listenbrainz-connected = Sending what you play to { $name }'s profile.
+settings-listenbrainz-not-taken = ListenBrainz refused your token the last time. The next song tries again; if this stays, disconnect and paste a new token.
+settings-listenbrainz-none-sent = Nothing sent yet: a song counts once half of it has played, or 4 minutes.
+settings-listenbrainz-sent-now = Last sent just now.
+settings-listenbrainz-sent-minutes = Last sent { $n } min ago.
+settings-listenbrainz-sent-hours = Last sent { $n } h ago.
+settings-listenbrainz-sent-days = { $n ->
+    [one] Last sent { $n } day ago.
+   *[other] Last sent { $n } days ago.
+}
+settings-listenbrainz-waiting = { $n ->
+    [one] { $n } play waiting to be sent.
+   *[other] { $n } plays waiting to be sent.
+}
 settings-listenbrainz-desc = Send what you play to your ListenBrainz profile.
 settings-user-token = User token
 settings-listenbrainz-token-hint = Paste your ListenBrainz user token
