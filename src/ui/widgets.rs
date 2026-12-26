@@ -2235,8 +2235,8 @@ pub(super) fn in_shelf_id() -> egui::Id {
     egui::Id::unique("rows-in-sideways-shelf")
 }
 
-/// A song row swiped sideways under a finger, as Spotify's are: to the right likes the
-/// song, to the left puts it in the queue. A row in a sideways shelf can't be swiped at
+/// A song row swiped sideways under a finger, as Spotify's are: to the right puts the
+/// song in the queue, to the left likes it. A row in a sideways shelf can't be swiped at
 /// once, as the shelf would scroll: there the finger holds still a moment first.
 ///
 /// Returns how far the row has been pulled while a swipe is under way (the whole row goes
@@ -2265,13 +2265,13 @@ pub(super) fn swipe_song(ui: &mut Ui, id: egui::Id, hit: Rect, liked: bool, t: &
     let mut s = swipe?;
     if !down {
         ui.data_mut(|d| d.remove::<Swipe>(key));
-        if s.armed && s.dx >= SWIPE_REACH {
+        if s.armed && s.dx <= -SWIPE_REACH {
             acts.push(Action::Like(t.clone(), !liked));
             // Only this way of liking says so: the heart elsewhere shows it on itself.
             if !liked {
                 acts.push(Action::Toast(crate::tr!("swipe-liked", title = t.title.as_str())));
             }
-        } else if s.armed && s.dx <= -SWIPE_REACH {
+        } else if s.armed && s.dx >= SWIPE_REACH {
             acts.push(Action::Enqueue(t.clone()));
         }
         return None;
@@ -2312,21 +2312,21 @@ const SWIPE_REACH: f32 = 96.0;
 /// from, with the choice's glyph on it, and its name once it's far enough.
 pub(super) fn swipe_band(ui: &Ui, home: Rect, dx: f32, accent: Color32, liked: bool) {
     let reached = (dx.abs() / SWIPE_REACH).min(1.0);
-    let to_like = dx >= 0.0;
+    let (to_like, to_right) = (dx < 0.0, dx >= 0.0);
     let (glyph, label, base) = if to_like {
         (icon::HEART, if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like") }, theme::RED)
     } else {
         (icon::LIST_MUSIC, crate::tr!("ui-add-queue"), accent)
     };
     let width = dx.abs().min(home.width());
-    let band = if to_like { Rect::from_min_size(home.min, vec2(width, home.height())) } else { Rect::from_min_max(pos2(home.right() - width, home.top()), home.max) };
+    let band = if to_right { Rect::from_min_size(home.min, vec2(width, home.height())) } else { Rect::from_min_max(pos2(home.right() - width, home.top()), home.max) };
     ui.painter().rect_filled(band, 10.0, theme::lerp_color(theme::with_alpha(base, 0.55), base, reached));
     if width > 28.0 {
         let cy = home.center().y;
-        let edge = if to_like { band.left() + 26.0 } else { band.right() - 26.0 };
+        let edge = if to_right { band.left() + 26.0 } else { band.right() - 26.0 };
         icon_at(ui, pos2(edge, cy), glyph, 20.0, Color32::WHITE);
         if width > 120.0 && reached >= 1.0 {
-            let (x, align) = if to_like { (edge + 22.0, Align2::LEFT_CENTER) } else { (edge - 22.0, Align2::RIGHT_CENTER) };
+            let (x, align) = if to_right { (edge + 22.0, Align2::LEFT_CENTER) } else { (edge - 22.0, Align2::RIGHT_CENTER) };
             ui.painter().text(pos2(x, cy), align, label, theme::semibold(15.0), Color32::WHITE);
         }
     }
